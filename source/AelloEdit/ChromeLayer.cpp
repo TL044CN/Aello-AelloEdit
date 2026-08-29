@@ -1,0 +1,264 @@
+/**
+ * @file ChromeLayer.cpp
+ * @author Shodan
+ * @brief Hosts AelloEdit's editor shell - dockspace, menu bar, toolbar, and panels
+ * @version 0.2
+ * @date 2026-08-23
+ *
+ * @copyright Copyright (c) 2026
+ *
+ */
+#include "AelloEdit/ChromeLayer.hpp"
+
+#include "AelloEdit/ComponentDrawRegistry.hpp"
+#include "AelloEdit/FileDialog.hpp"
+#include "AelloEdit/Panels/ShaderPickerModal.hpp"
+
+#include <Aello/Core/Logger.hpp>
+#include <Aello/Event/AssetReloadedEvent.hpp>
+#include <Aello/Resource/ResourceManager.hpp>
+#include <Aello/World/IEntityAsset.hpp>
+#include <Aello/World/IWorldAsset.hpp>
+
+#include <imgui.h>
+#include <imgui_internal.h> // DockBuilder* - programmatic default layout, see buildDefaultDockLayout()
+
+#include <cstdlib>
+#include <filesystem>
+#include <optional>
+#include <string>
+
+namespace {
+
+/// @brief Lay out the panel docks the first time the app ever runs (no saved
+///        imgui.ini layout yet) - subsequent runs keep whatever the user redocked
+///        to, since DockBuilderGetNode() finding an existing node short-circuits
+///        this in ChromeLayer::onRender().
+void buildDefaultDockLayout(ImGuiID dockspaceId) {
+    ImGui::DockBuilderRemoveNode(dockspaceId);
+    ImGui::DockBuilderAddNode(dockspaceId, ImGuiDockNodeFlags_DockSpace);
+    ImGui::DockBuilderSetNodeSize(dockspaceId, ImGui::GetMainViewport()->WorkSize);
+
+    ImGuiID center = dockspaceId;
+    ImGuiID left = ImGui::DockBuilderSplitNode(center, ImGuiDir_Left, 0.2f, nullptr, &center);
+    ImGuiID right = ImGui::DockBuilderSplitNode(center, ImGuiDir_Right, 0.25f, nullptr, &center);
+    ImGuiID bottom = ImGui::DockBuilderSplitNode(center, ImGuiDir_Down, 0.3f, nullptr, &center);
+
+    ImGui::DockBuilderDockWindow("Inspector", left);
+    ImGui::DockBuilderDockWindow("Scene", right);
+    ImGui::DockBuilderDockWindow("Worlds", right); // sibling tab alongside Scene
+    ImGui::DockBuilderDockWindow("Resources", bottom);
+    ImGui::DockBuilderDockWindow("Viewport", center);
+
+    ImGui::DockBuilderFinish(dockspaceId);
+}
+
+} // namespace
+
+namespace Aello::Edit {
+
+ChromeLayer::ChromeLayer(ResourceManager& resourceManager, IRenderer& renderer, SceneViewportLayer& sceneViewport)
+    : mResourceManager(resourceManager), mSceneViewport(sceneViewport), mResourceBrowser(resourceManager, renderer),
+      mWorlds(resourceManager) {
+    registerComponentDraws();
+
+    mInspector.setScene(&mSceneViewport);
+    mScene.setScene(&mSceneViewport);
+    mViewport.setScene(&mSceneViewport);
+    mScene.setOnEntitySelected([this]() {
+        mLeftPanelMode = LeftPanelMode::Entity;
+    });
+    mWorlds.setOnWorldSelected([this](const std::filesystem::path& path) {
+        mSceneViewport.openWorld(path);
+    });
+
+    mMaterialEditor.setup(resourceManager, renderer);
+    mResourceBrowser.setOnMaterialSelected([this](std::shared_ptr<IMaterialAsset> material) {
+        mMaterialEditor.select(std::move(material));
+        mLeftPanelMode = LeftPanelMode::Material;
+    });
+    mMaterialEditor.setOnShaderChosen([this](const std::filesystem::path& path) {
+        // Pre-loads the shader into the editor for later, but deliberately does
+        // NOT switch mLeftPanelMode here - picking a shader for a material
+        // field is done from Material mode, and immediately yanking the view
+        // away to Shader mode hid the very field update this just made (see
+        // MaterialEditorPanel::requestShaderPick(), which already writes the
+        // picked path into the material's own buffer) - the user's next
+        // explicit "Edit" click (setOnEditCurrentShaderRequested below) or the
+        // Resources panel's Shaders tab is what should switch to Shader mode.
+        mShaderEditor.openFromCompiledPath(path);
+    });
+    mMaterialEditor.setOnEditCurrentShaderRequested([this](const std::filesystem::path& path) {
+        mShaderEditor.openFromCompiledPath(path);
+        mLeftPanelMode = LeftPanelMode::Shader;
+    });
+    mMaterialEditor.setOnSaved([this]() {
+        mResourceBrowser.refresh();
+    });
+    mResourceBrowser.setOnShaderSelected([this](std::filesystem::path path) {
+        mShaderEditor.openShaderSource(path);
+        mLeftPanelMode = LeftPanelMode::Shader;
+    });
+    mResourceBrowser.setOnPlaceEntityRequested([this](std::filesystem::path path) {
+        mPendingPrefabPlacement = std::move(path);
+    });
+}
+
+bool ChromeLayer::onAssetReloaded(const AssetReloadedEvent& /*event*/) {
+    mResourceBrowser.onAssetReloaded();
+    mWorlds.refresh();
+    return false;
+}
+
+void ChromeLayer::onAttach(IRenderer& /*renderer*/) {}
+
+void ChromeLayer::onDetach() {}
+
+void ChromeLayer::drawMenuBar() {
+    if (not ImGui::BeginMenuBar()) return;
+
+    if (ImGui::BeginMenu("File")) {
+        if (ImGui::MenuItem("New Project...")) {
+            FileDialog::requestPickDirectory(
+                "New Project - Choose Location", [this](std::optional<std::filesystem::path> parentDir) {
+                    if (not parentDir) return;
+                    FileDialog::requestPromptText("New Project", "Project name:", "MyProject",
+                                                  [this, parentDir](std::optional<std::string> name) {
+                                                      if (not name) return;
+                                                      std::filesystem::path projectDir = *parentDir / *name;
+                                                      createProjectScaffold(projectDir);
+                                                      openProject(projectDir);
+                                                  });
+                });
+        }
+        if (ImGui::MenuItem("Open Project Folder...")) {
+            FileDialog::requestPickDirectory("Open Project Folder", [this](std::optional<std::filesystem::path> dir) {
+                if (dir) openProject(*dir);
+            });
+        }
+        if (ImGui::MenuItem("Open World or Entity...")) {
+            FileDialog::requestPickOpenFile(
+                "Open World or Entity", {"*.world.xml", "*.entity.xml"},
+                [this](std::optional<std::filesystem::path> path) {
+                    if (not path) return;
+                    std::string name = path->filename().string();
+                    try {
+                        // Loads the file's data into the ResourceManager (visible in the
+                        // Worlds/Resources panels right away) and, for a world, opens it
+                        // into the live Scene/Viewport too.
+                        if (name.ends_with(".world.xml")) {
+                            mResourceManager.load<IWorldAsset>(*path);
+                            mWorlds.refresh();
+                            mSceneViewport.openWorld(*path);
+                        } else if (name.ends_with(".entity.xml")) {
+                            mResourceManager.load<IEntityAsset>(*path);
+                            mResourceBrowser.refresh();
+                        } else {
+                            AELLO_LOG_WARNING("ChromeLayer", "{} is neither a *.world.xml nor *.entity.xml path", name);
+                        }
+                    } catch (const std::exception& e) {
+                        AELLO_LOG_WARNING("ChromeLayer", "Failed to open {}: {}", path->string(), e.what());
+                    }
+                });
+        }
+        ImGui::Separator();
+        if (ImGui::MenuItem("Exit")) {
+            std::exit(0);
+        }
+        ImGui::EndMenu();
+    }
+    if (ImGui::BeginMenu("Edit")) {
+        ImGui::MenuItem("(nothing to edit yet)", nullptr, false, false);
+        ImGui::EndMenu();
+    }
+
+    ImGui::EndMenuBar();
+}
+
+void ChromeLayer::drawToolbar() {
+    ImGui::BeginChild("Toolbar", ImVec2(0.0f, 28.0f), false, ImGuiWindowFlags_NoScrollbar);
+    ImGui::TextDisabled("(tool buttons land here in a later phase)");
+    ImGui::EndChild();
+    ImGui::Separator();
+}
+
+void ChromeLayer::openProject(const std::filesystem::path& dir) {
+    mResourceBrowser.openProjectDirectory(dir);
+    mWorlds.setProjectDirectory(dir);
+    mShaderEditor.setProjectDirectory(dir);
+    mMaterialEditor.setProjectDirectory(dir);
+}
+
+void ChromeLayer::createProjectScaffold(const std::filesystem::path& dir) {
+    for (const char* sub :
+         {"materials", "textures", "atlases", "models", "entities", "fonts", "audio", "worlds", "shaders"}) {
+        std::filesystem::create_directories(dir / sub);
+    }
+}
+
+void ChromeLayer::onRender(IRenderer& renderer) {
+    const ImGuiViewport* viewport = ImGui::GetMainViewport();
+    ImGui::SetNextWindowPos(viewport->WorkPos);
+    ImGui::SetNextWindowSize(viewport->WorkSize);
+    ImGui::SetNextWindowViewport(viewport->ID);
+
+    ImGuiWindowFlags hostFlags = ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_NoTitleBar |
+                                 ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove |
+                                 ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoNavFocus |
+                                 ImGuiWindowFlags_MenuBar;
+
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 0.0f);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
+    ImGui::Begin("AelloEditDockHost", nullptr, hostFlags);
+    ImGui::PopStyleVar(3);
+
+    drawMenuBar();
+    drawToolbar();
+    FileDialog::draw();
+    ShaderPickerModal::draw();
+
+    ImGuiID dockspaceId = ImGui::GetID("AelloEditDockspace");
+    if (not ImGui::DockBuilderGetNode(dockspaceId)) buildDefaultDockLayout(dockspaceId);
+    ImGui::DockSpace(dockspaceId);
+
+    ImGui::End();
+
+    mResourceBrowser.draw();
+    mScene.draw();
+    mWorlds.draw();
+    mViewport.draw();
+
+    // One shared "Inspector" window, showing whichever of Entity/Material/Shader
+    // was most recently selected - see this class's own doc comment on why this
+    // isn't three separate permanently-docked tabs.
+    ImGui::Begin("Inspector");
+    switch (mLeftPanelMode) {
+    case LeftPanelMode::Entity:
+        mInspector.drawContent();
+        break;
+    case LeftPanelMode::Material:
+        mMaterialEditor.drawContent();
+        break;
+    case LeftPanelMode::Shader:
+        mShaderEditor.drawContent(renderer);
+        break;
+    }
+    ImGui::End();
+}
+
+void ChromeLayer::onUpdate(float /*deltaTime*/, IRenderer& renderer) {
+    if (mPendingPrefabPlacement) {
+        std::filesystem::path path = std::move(*mPendingPrefabPlacement);
+        mPendingPrefabPlacement.reset();
+        try {
+            Entity entity = mSceneViewport.placePrefab(path, renderer);
+            mSceneViewport.select(entity);
+            mLeftPanelMode = LeftPanelMode::Entity;
+        } catch (const std::exception& e) {
+            AELLO_LOG_WARNING("ChromeLayer", "Failed to place prefab {}: {}", path.string(), e.what());
+        }
+    }
+}
+
+} // namespace Aello::Edit

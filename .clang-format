@@ -1,0 +1,49 @@
+# Style guide for Aello and Aello_Example, derived from the existing
+# hand-formatted code in submodules/Aello (see include/Aello/Platform/Vulkan/
+# VulkanPipeline.hpp, source/Core/Application.cpp, source/Renderer/VertexBuffer.cpp).
+Language: Cpp
+Standard: Latest
+BasedOnStyle: LLVM
+
+IndentWidth: 4
+TabWidth: 4
+UseTab: Never
+ColumnLimit: 120
+
+# Braces attached to the same line (namespace/class/function/control-flow).
+BreakBeforeBraces: Attach
+
+# `public:` / `private:` / `protected:` flush with the class body, not
+# half-indented like upstream LLVM style.
+AccessModifierOffset: -4
+IndentAccessModifiers: false
+
+NamespaceIndentation: None
+FixNamespaceComments: true
+
+PointerAlignment: Left
+ReferenceAlignment: Left
+DerivePointerAlignment: false
+
+AlignAfterOpenBracket: Align
+AlignConsecutiveAssignments: None
+AlignConsecutiveDeclarations: None
+AlignTrailingComments: true
+
+AllowShortFunctionsOnASingleLine: Empty
+AllowShortIfStatementsOnASingleLine: WithoutElse
+AllowShortLoopsOnASingleLine: false
+AllowShortBlocksOnASingleLine: Never
+AllowShortLambdasOnASingleLine: None
+
+BinPackArguments: true
+BinPackParameters: true
+
+SpaceBeforeParens: ControlStatements
+SpaceAfterTemplateKeyword: false
+SpacesInAngles: Never
+
+IncludeBlocks: Preserve
+SortIncludes: false
+
+Cpp11BracedListStyle: true

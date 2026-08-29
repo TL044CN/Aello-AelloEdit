@@ -1,0 +1,47 @@
+/**
+ * @file main.cpp
+ * @author Shodan
+ * @brief AelloEdit application entry point
+ * @version 0.1
+ * @date 2026-08-23
+ *
+ * @copyright Copyright (c) 2026
+ *
+ */
+
+#include "main.hpp"
+
+#include "AelloEdit/ChromeLayer.hpp"
+#include "AelloEdit/SceneViewportLayer.hpp"
+
+#include <Aello/Platform/GLFW/GLFWWindow.hpp>
+#include <Aello/Platform/Vulkan/VulkanRenderer.hpp>
+#include <Aello_GUI/Core/ImGuiLayer.hpp>
+
+#include <GLFW/glfw3.h>
+
+void MyApp::onInit() {
+    mName = "AelloEdit";
+    mSize = {1280, 720};
+
+    mWindow = std::make_unique<Aello::GLFWWindow>(Aello::GLFWWindow::Hints{{GLFW_CLIENT_API, GLFW_NO_API}});
+
+    const auto& [width, height] = mSize;
+    mWindow->init(width, height, mName);
+
+    auto& renderer =
+        createRenderer<Aello::VulkanRenderer>(getWindow<Aello::GLFWWindow>(), Aello::PresentModePreference::VSync);
+    renderer.setClearColor(glm::vec4(0.02f, 0.02f, 0.02f, 1.0f));
+
+    auto sceneViewport = std::make_unique<Aello::Edit::SceneViewportLayer>(1280, 720, *mResourceManager);
+    auto& sceneViewportRef = *sceneViewport;
+    pushLayer(std::move(sceneViewport), Aello::LayerPurpose::Game);
+
+    pushLayer(std::make_unique<Aello::Edit::ChromeLayer>(*mResourceManager, renderer, sceneViewportRef),
+              Aello::LayerPurpose::Overlay);
+    pushLayer(std::make_unique<Aello::GUI::ImGuiLayer>(*mWindow), Aello::LayerPurpose::Overlay);
+}
+
+void MyApp::onUpdate(float /*deltaTime*/) {}
+
+void MyApp::onShutdown() {}
