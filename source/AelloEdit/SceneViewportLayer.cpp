@@ -20,6 +20,8 @@
 #include <Aello/Renderer/IRenderTarget.hpp>
 #include <Aello/Renderer/IRenderer.hpp>
 #include <Aello/Renderer/IShader.hpp>
+#include <Aello/Renderer/Light.hpp>
+#include <Aello/Renderer/LightComponents.hpp>
 #include <Aello/Renderer/RenderableRef.hpp>
 #include <Aello/Renderer/Renderables/MeshRenderable.hpp>
 #include <Aello/Renderer/Renderables/SpriteRenderable.hpp>
@@ -43,7 +45,6 @@ void SceneViewportLayer::onAttach(IRenderer& renderer) {
 
     float aspect = static_cast<float>(mWidthPx) / static_cast<float>(mHeightPx);
     auto camera = std::make_shared<VulkanPerspectiveCamera>(50.0f, aspect, 0.05f, 200.0f);
-    mCamera = camera;
 
     auto controller = std::make_unique<OrbitCameraController>(camera, glm::vec3(0.0f), 8.0f, 0.0f, glm::radians(20.0f));
     mOrbitController = controller.get();
@@ -77,6 +78,20 @@ void SceneViewportLayer::onAttach(IRenderer& renderer) {
     constexpr float ceGizmoSizeUnits = 0.2f;
     mGizmo = std::make_unique<RGizmoCube>(mGizmoPipeline->getDescriptor(), ceGizmoSizeUnits);
     mGizmo->onInit(renderer);
+
+    // Light gizmos reuse the gizmo shaders (per-vertex colour, flat unlit) but as
+    // a LineList - depth-tested so they read correctly against scene geometry,
+    // no depth write / alpha blend so overlapping wire strokes stay readable.
+    PipelineDesc lightGizmoPipelineDesc = PipelineDesc{}
+                                              .withShader(gizmoVertexShader)
+                                              .withShader(gizmoFragmentShader)
+                                              .withTopology(Topology::LineList)
+                                              .withCullMode(CullMode::None)
+                                              .withBlendMode(BlendMode::Alpha)
+                                              .withDepthWrite(false);
+    mLightGizmoPipeline = renderer.createOffscreenPipeline(lightGizmoPipelineDesc, *mRenderTarget);
+    mLightGizmos = std::make_unique<RLightGizmos>(mLightGizmoPipeline->getDescriptor());
+    mLightGizmos->onInit(renderer);
 }
 
 void SceneViewportLayer::onDetach() {}
@@ -85,6 +100,7 @@ void SceneViewportLayer::onDestroy(IRenderer& renderer) {
     if (hasWorldOpen()) destroyEntities(mRegistry, renderer);
     if (mGrid) mGrid->onDestroy(renderer);
     if (mGizmo) mGizmo->onDestroy(renderer);
+    if (mLightGizmos) mLightGizmos->onDestroy(renderer);
 }
 
 void SceneViewportLayer::onRender(IRenderer& /*renderer*/) {}
@@ -98,6 +114,12 @@ void SceneViewportLayer::onShadowPass(IRenderer& renderer) {
         pushCameraTo(*mGridPipeline, renderer);
         mGrid->onRender(*mGridPipeline);
         mGridPipeline->unbind(renderer);
+    }
+    if (hasWorldOpen() && mLightGizmos && mLightGizmoPipeline) {
+        mLightGizmoPipeline->bind(renderer);
+        pushCameraTo(*mLightGizmoPipeline, renderer);
+        mLightGizmos->onRender(*mLightGizmoPipeline);
+        mLightGizmoPipeline->unbind(renderer);
     }
     if (mGizmo && mGizmoPipeline) {
         mGizmoPipeline->bind(renderer);
@@ -118,18 +140,86 @@ void SceneViewportLayer::onUpdate(float deltaTime, IRenderer& renderer) {
     if (not mPendingRebuilds.empty()) {
         std::vector<Entity> pending = std::move(mPendingRebuilds);
         mPendingRebuilds.clear();
+        // A rebuild destroys the old renderable's pipeline/textures/descriptor
+        // sets; the previous frame's command buffer may still reference them on
+        // the GPU. An editor can afford the stall to do this safely.
+        renderer.waitIdle();
         for (Entity entity : pending)
             applyRenderableRebuild(entity, renderer);
     }
 
     updateCameraController(deltaTime);
 
-    if (mGizmo && mCamera) mGizmo->updatePlacement(*mCamera);
+    if (mGizmo && getCamera()) mGizmo->updatePlacement(*getCamera());
 
     if (hasWorldOpen()) {
         updateLightsFromRegistry(mRegistry);
+        ensureViewportLighting();
         updateEntities(mRegistry, deltaTime);
+        refreshLightGizmos(renderer);
     }
+}
+
+void SceneViewportLayer::ensureViewportLighting() {
+    bool worldHasLights = false;
+    mRegistry.each<PointLightComponent>([&](Entity, PointLightComponent&) {
+        worldHasLights = true;
+    });
+    mRegistry.each<SpotLightComponent>([&](Entity, SpotLightComponent&) {
+        worldHasLights = true;
+    });
+    mRegistry.each<DirectionalLightComponent>([&](Entity, DirectionalLightComponent&) {
+        worldHasLights = true;
+    });
+    if (worldHasLights) return;
+
+    if (not getLights()) setLights(std::make_shared<LightSet>());
+    LightSet& lights = *getLights();
+    if (not lights.lights.empty()) return;
+
+    glm::vec3 direction = glm::normalize(glm::vec3(-0.4f, -1.0f, -0.3f));
+    lights.lights.push_back(std::make_shared<DirectionalLight>(direction, glm::vec3(1.0f, 0.97f, 0.92f), 2.5f));
+}
+
+void SceneViewportLayer::refreshLightGizmos(IRenderer& renderer) {
+    if (not mLightGizmos) return;
+
+    // Cheap change signature: light count + each light's rounded position/range +
+    // the current selection. Regenerating the wireframe on every frame would
+    // churn a Vulkan buffer for no reason - a handful of lights barely moves.
+    std::size_t signature = 1469598103934665603ull;
+    auto mix = [&signature](float value) {
+        signature ^= static_cast<std::size_t>(static_cast<long long>(value * 32.0f));
+        signature *= 1099511628211ull;
+    };
+    auto mixEntity = [&](Entity entity) {
+        mix(static_cast<float>(entity.index));
+        if (mRegistry.has<Transform>(entity)) {
+            const Transform& transform = mRegistry.get<Transform>(entity);
+            mix(transform.position.x);
+            mix(transform.position.y);
+            mix(transform.position.z);
+            mix(transform.orientation.x + transform.orientation.w);
+        }
+    };
+    mRegistry.each<PointLightComponent>([&](Entity e, PointLightComponent& l) {
+        mixEntity(e);
+        mix(l.range);
+    });
+    mRegistry.each<SpotLightComponent>([&](Entity e, SpotLightComponent& l) {
+        mixEntity(e);
+        mix(l.range);
+        mix(l.outerConeAngle);
+    });
+    mRegistry.each<DirectionalLightComponent>([&](Entity e, DirectionalLightComponent&) {
+        mixEntity(e);
+    });
+    if (mSelectedEntity) mix(static_cast<float>(mSelectedEntity->index + 1));
+
+    if (signature == mLightGizmoSignature) return;
+    mLightGizmoSignature = signature;
+    renderer.waitIdle();
+    mLightGizmos->rebuild(renderer, mRegistry, mSelectedEntity);
 }
 
 bool SceneViewportLayer::onCursorMove(const CursorEvent& /*event*/) {
@@ -169,6 +259,28 @@ void SceneViewportLayer::applyOpenWorld(const std::filesystem::path& path, IRend
     mLiveEntities = mWorldAsset->instantiate(mRegistry, renderer, mRenderTarget.get());
     mDirty = false;
     markLightsDirty();
+
+    int pointLights = 0;
+    int spotLights = 0;
+    int directionalLights = 0;
+    int lightsWithoutTransform = 0;
+    mRegistry.each<PointLightComponent>([&](Entity e, PointLightComponent&) {
+        ++pointLights;
+        if (not mRegistry.has<Transform>(e)) ++lightsWithoutTransform;
+    });
+    mRegistry.each<SpotLightComponent>([&](Entity e, SpotLightComponent&) {
+        ++spotLights;
+        if (not mRegistry.has<Transform>(e)) ++lightsWithoutTransform;
+    });
+    mRegistry.each<DirectionalLightComponent>([&](Entity e, DirectionalLightComponent&) {
+        ++directionalLights;
+        if (not mRegistry.has<Transform>(e)) ++lightsWithoutTransform;
+    });
+    AELLO_LOG_INFO(
+        "SceneViewportLayer",
+        "Opened world '{}': {} entities, lights = {} point / {} spot / {} directional ({} without a Transform)",
+        path.filename().string(), mLiveEntities.size(), pointLights, spotLights, directionalLights,
+        lightsWithoutTransform);
 }
 
 void SceneViewportLayer::save() {

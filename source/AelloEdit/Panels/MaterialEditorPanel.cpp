@@ -3,18 +3,26 @@
  * @author Shodan
  * @brief Editor over a selected material's fields, embedded in ChromeLayer's
  *        unified left-side property panel
- * @version 0.2
- * @date 2026-08-29
+ * @version 0.4
+ * @date 2026-08-30
  *
  * @copyright Copyright (c) 2026
  *
  */
 #include "AelloEdit/Panels/MaterialEditorPanel.hpp"
 
+#include "AelloEdit/PanelUtil.hpp"
+#include "AelloEdit/Panels/TexturePickerModal.hpp"
+
+#include <Aello_GUI/Debug/AssetPreviewLayer.hpp>
+
 #include <Aello/Core/Logger.hpp>
 #include <Aello/Platform/Vulkan/VulkanTexture.hpp>
+#include <Aello/Renderer/IRenderTarget.hpp>
 #include <Aello/Renderer/IRenderer.hpp>
-#include <Aello/Resource/ITextureAsset.hpp>
+#include <Aello/Renderer/IShader.hpp>
+#include <Aello/Resource/AssetId.hpp>
+#include <Aello/Resource/IShaderAsset.hpp>
 #include <Aello/Resource/ResourceManager.hpp>
 
 #include <imgui.h>
@@ -25,6 +33,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <exception>
 
 namespace {
 
@@ -46,7 +55,8 @@ void MaterialEditorPanel::select(std::shared_ptr<IMaterialAsset> material) {
     mDirty = false;
     copyToBuffer(mVertexShaderBuf, mEditData.vertexShaderPath);
     copyToBuffer(mFragmentShaderBuf, mEditData.fragmentShaderPath);
-    rebakePreview();
+    refreshTextureSlots();
+    requestPreview();
 }
 
 void MaterialEditorPanel::requestShaderPick(std::array<char, 256>& buffer, ShaderPickerModal::Stage stage) {
@@ -59,23 +69,186 @@ void MaterialEditorPanel::requestShaderPick(std::array<char, 256>& buffer, Shade
     });
 }
 
-void MaterialEditorPanel::rebakePreview() {
+void MaterialEditorPanel::refreshTextureSlots() {
+    mTextureSlots.clear();
     if (not mResourceManager || not mRenderer) return;
 
-    Aello::GUI::DebugPreviewAtlas atlas;
-    auto pixels = bakeLitSpherePixels(cePreviewSizePx, glm::vec3(mEditData.albedo), mEditData.roughness,
-                                      mEditData.metallic, mEditData.emissive);
-    auto texture = std::make_shared<ITextureAsset>(cePreviewSizePx, cePreviewSizePx, ITexture::Format::RGBA8,
-                                                   std::move(pixels), mResourceManager->getImageDecoders());
-    atlas.addSource("preview", texture, glm::uvec2(cePreviewSizePx, cePreviewSizePx));
-    Aello::GUI::DebugPreviewAtlasHandle newHandle = atlas.build(*mRenderer);
-    mPreviewUv = atlas.getRegion("preview");
+    auto collect = [this](const std::string& shaderPath, IShader::Stage stage) {
+        try {
+            auto asset = mResourceManager->load<IShaderAsset>(AssetId{std::filesystem::path(shaderPath)}, stage);
+            for (const TextureBinding& binding : asset->instantiate(*mRenderer)->getTextureBindings()) {
+                if (binding.set != 1) continue;
+                bool known = std::any_of(mTextureSlots.begin(), mTextureSlots.end(), [&](const auto& slot) {
+                    return slot.first == binding.name;
+                });
+                if (not known) mTextureSlots.emplace_back(binding.name, binding.shape);
+            }
+        } catch (const std::exception& e) {
+            AELLO_LOG_WARNING("MaterialEditorPanel", "Could not reflect texture bindings from {}: {}", shaderPath,
+                              e.what());
+        }
+    };
+    collect(mEditData.vertexShaderPath, IShader::Stage::Vertex);
+    collect(mEditData.fragmentShaderPath, IShader::Stage::Fragment);
+}
 
-    if (mPreviewTextureId != VK_NULL_HANDLE) {
-        ImGui_ImplVulkan_RemoveTexture(mPreviewTextureId);
-        mPreviewTextureId = VK_NULL_HANDLE;
+void MaterialEditorPanel::requestPreview() {
+    if (mPreviewLayer && mRenderer && mSelected) {
+        mPreviewLayer->previewMaterial(*mRenderer, mSelected);
     }
-    mPreviewAtlas = newHandle;
+}
+
+bool MaterialEditorPanel::drawTextureSection() {
+    if (not ImGui::CollapsingHeader("Textures", ImGuiTreeNodeFlags_DefaultOpen)) return false;
+
+    if (mTextureSlots.empty()) {
+        ImGui::TextDisabled("This material's shaders declare no texture bindings.");
+        return false;
+    }
+
+    bool changed = false;
+    for (const auto& [name, shape] : mTextureSlots) {
+        ImGui::PushID(name.c_str());
+
+        std::string label = shape == TextureShape::Cube ? name + " (Cube)" : name;
+        ImGui::TextUnformatted(label.c_str());
+
+        std::string current;
+        bool currentIsId = mEditData.textureRefsById.contains(name);
+        std::string currentTooltip;
+        if (auto path = mEditData.texturePaths.find(name); path != mEditData.texturePaths.end()) {
+            current = currentIsId ? "(id) " + path->second : path->second;
+            if (currentIsId) {
+                if (auto sub = mResourceManager->findSubAsset(path->second)) {
+                    currentTooltip = sub->ownerPath.string();
+                } else if (auto resolved = mResourceManager->getAssetPath(path->second)) {
+                    currentTooltip = resolved->string();
+                }
+            }
+        } else if (auto ref = mEditData.atlasTextureRefs.find(name); ref != mEditData.atlasTextureRefs.end()) {
+            current = "(atlas) " + ref->second.atlas.value_or("engine") + " / " +
+                      ref->second.region.value_or(ref->second.animation.value_or("?"));
+        }
+        ImGui::SameLine();
+        ImGui::TextDisabled("%s", current.empty() ? "(flat)" : current.c_str());
+        if (not currentTooltip.empty() && ImGui::IsItemHovered()) {
+            ImGui::SetTooltip("%s", currentTooltip.c_str());
+        }
+
+        if (ImGui::SmallButton("Select")) {
+            std::string slot = name;
+            TexturePickerModal::request(*mResourceManager, mProjectDir, current,
+                                        [this, slot](std::string chosen, bool isId) {
+                                            mEditData.atlasTextureRefs.erase(slot);
+                                            if (chosen.empty()) {
+                                                mEditData.texturePaths.erase(slot);
+                                                mEditData.textureRefsById.erase(slot);
+                                            } else {
+                                                mEditData.texturePaths[slot] = std::move(chosen);
+                                                if (isId)
+                                                    mEditData.textureRefsById.insert(slot);
+                                                else
+                                                    mEditData.textureRefsById.erase(slot);
+                                            }
+                                            mDirty = true;
+                                        });
+        }
+        ImGui::SameLine();
+        if (ImGui::SmallButton("Clear")) {
+            mEditData.texturePaths.erase(name);
+            mEditData.textureRefsById.erase(name);
+            mEditData.atlasTextureRefs.erase(name);
+            mEditData.textureFilters.erase(name);
+            mEditData.textureAtlasGrids.erase(name);
+            mEditData.textureRepeat.erase(name);
+            mEditData.textureOffset.erase(name);
+            changed = true;
+        }
+
+        int filterIndex =
+            mEditData.textureFilters.count(name) && mEditData.textureFilters.at(name) == ITexture::Filter::Nearest ? 1
+                                                                                                                   : 0;
+        const char* cFilterNames[] = {"Linear", "Nearest"};
+        ImGui::SetNextItemWidth(120.0f);
+        if (ImGui::Combo("Filter", &filterIndex, cFilterNames, 2)) {
+            mEditData.textureFilters[name] = filterIndex == 1 ? ITexture::Filter::Nearest : ITexture::Filter::Linear;
+            changed = true;
+        }
+
+        int grid[2] = {0, 0};
+        if (auto it = mEditData.textureAtlasGrids.find(name); it != mEditData.textureAtlasGrids.end()) {
+            grid[0] = static_cast<int>(it->second.x);
+            grid[1] = static_cast<int>(it->second.y);
+        }
+        ImGui::SetNextItemWidth(120.0f);
+        if (ImGui::InputInt2("Grid cols,rows", grid)) {
+            if (grid[0] > 0 && grid[1] > 0)
+                mEditData.textureAtlasGrids[name] =
+                    glm::uvec2(static_cast<uint32_t>(grid[0]), static_cast<uint32_t>(grid[1]));
+            else
+                mEditData.textureAtlasGrids.erase(name);
+            changed = true;
+        }
+
+        float repeat[2] = {1.0f, 1.0f};
+        if (auto it = mEditData.textureRepeat.find(name); it != mEditData.textureRepeat.end()) {
+            repeat[0] = it->second.x;
+            repeat[1] = it->second.y;
+        }
+        ImGui::SetNextItemWidth(160.0f);
+        if (ImGui::InputFloat2("Repeat", repeat)) {
+            if (repeat[0] != 1.0f || repeat[1] != 1.0f)
+                mEditData.textureRepeat[name] = glm::vec2(repeat[0], repeat[1]);
+            else
+                mEditData.textureRepeat.erase(name);
+            changed = true;
+        }
+
+        float offset[2] = {0.0f, 0.0f};
+        if (auto it = mEditData.textureOffset.find(name); it != mEditData.textureOffset.end()) {
+            offset[0] = it->second.x;
+            offset[1] = it->second.y;
+        }
+        ImGui::SetNextItemWidth(160.0f);
+        if (ImGui::InputFloat2("Offset", offset)) {
+            if (offset[0] != 0.0f || offset[1] != 0.0f)
+                mEditData.textureOffset[name] = glm::vec2(offset[0], offset[1]);
+            else
+                mEditData.textureOffset.erase(name);
+            changed = true;
+        }
+
+        ImGui::Separator();
+        ImGui::PopID();
+    }
+    return changed;
+}
+
+void MaterialEditorPanel::drawPreview() {
+    if (not mPreviewLayer) return;
+
+    ImGui::Separator();
+    ImGui::TextDisabled("Preview");
+
+    using Aello::GUI::AssetPreviewPrimitive;
+    bool isCube = mPreviewLayer->getPrimitive() == AssetPreviewPrimitive::Cube;
+    if (ImGui::RadioButton("Sphere", not isCube)) mPreviewLayer->setPrimitive(AssetPreviewPrimitive::Sphere);
+    ImGui::SameLine();
+    if (ImGui::RadioButton("Cube", isCube)) mPreviewLayer->setPrimitive(AssetPreviewPrimitive::Cube);
+
+    const std::shared_ptr<IRenderTarget>& target = mPreviewLayer->getRenderTarget();
+    if (not target) return;
+
+    if (mPreviewTextureId == VK_NULL_HANDLE) {
+        auto& texture = dynamic_cast<VulkanTexture&>(target->getTexture());
+        mPreviewTextureId = ImGui_ImplVulkan_AddTexture(texture.getSampler(), texture.getImageView(),
+                                                        VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+    }
+    if (mPreviewTextureId != VK_NULL_HANDLE) {
+        constexpr float cePreviewSizePx = 220.0f;
+        centerNextItemHorizontally(cePreviewSizePx);
+        ImGui::Image(reinterpret_cast<ImTextureID>(mPreviewTextureId), ImVec2(cePreviewSizePx, cePreviewSizePx));
+    }
 }
 
 void MaterialEditorPanel::drawContent() {
@@ -88,7 +261,6 @@ void MaterialEditorPanel::drawContent() {
     ImGui::Separator();
 
     bool changed = false;
-    bool previewChanged = false;
 
     ImGui::TextUnformatted("Vertex Shader:");
     ImGui::SameLine();
@@ -138,25 +310,16 @@ void MaterialEditorPanel::drawContent() {
 
     ImGui::Separator();
 
-    if (ImGui::ColorEdit4("Albedo", &mEditData.albedo.x)) {
+    if (ImGui::ColorEdit4("Albedo", &mEditData.albedo.x)) changed = true;
+    if (ImGui::SliderFloat("Roughness", &mEditData.roughness, 0.0f, 1.0f)) changed = true;
+    if (ImGui::SliderFloat("Metallic", &mEditData.metallic, 0.0f, 1.0f)) changed = true;
+    if (ImGui::ColorEdit3("Emissive", &mEditData.emissive.x, ImGuiColorEditFlags_Float | ImGuiColorEditFlags_HDR))
         changed = true;
-        previewChanged = true;
-    }
-    if (ImGui::SliderFloat("Roughness", &mEditData.roughness, 0.0f, 1.0f)) {
-        changed = true;
-        previewChanged = true;
-    }
-    if (ImGui::SliderFloat("Metallic", &mEditData.metallic, 0.0f, 1.0f)) {
-        changed = true;
-        previewChanged = true;
-    }
-    if (ImGui::ColorEdit3("Emissive", &mEditData.emissive.x, ImGuiColorEditFlags_Float | ImGuiColorEditFlags_HDR)) {
-        changed = true;
-        previewChanged = true;
-    }
+
+    ImGui::Separator();
+    if (drawTextureSection()) changed = true;
 
     if (changed) mDirty = true;
-    if (previewChanged) rebakePreview();
 
     ImGui::Separator();
     ImGui::BeginDisabled(not mDirty);
@@ -166,6 +329,8 @@ void MaterialEditorPanel::drawContent() {
         try {
             mSelected->save(mEditData);
             mDirty = false;
+            refreshTextureSlots();
+            requestPreview();
             if (mOnSaved) mOnSaved(mSelected->getPath());
         } catch (const std::exception& e) {
             AELLO_LOG_WARNING("MaterialEditorPanel", "Failed to save {}: {}", mSelected->getPath().string(), e.what());
@@ -173,18 +338,7 @@ void MaterialEditorPanel::drawContent() {
     }
     ImGui::EndDisabled();
 
-    ImGui::Separator();
-    ImGui::TextDisabled("Preview");
-    if (mPreviewTextureId == VK_NULL_HANDLE && mPreviewAtlas.texture) {
-        auto& vulkanTexture = dynamic_cast<VulkanTexture&>(*mPreviewAtlas.texture);
-        mPreviewTextureId = ImGui_ImplVulkan_AddTexture(vulkanTexture.getSampler(), vulkanTexture.getImageView(),
-                                                        VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
-    }
-    if (mPreviewTextureId != VK_NULL_HANDLE) {
-        ImVec2 uv0(mPreviewUv.offset.x, mPreviewUv.offset.y);
-        ImVec2 uv1(mPreviewUv.offset.x + mPreviewUv.scale.x, mPreviewUv.offset.y + mPreviewUv.scale.y);
-        ImGui::Image(reinterpret_cast<ImTextureID>(mPreviewTextureId), ImVec2(96.0f, 96.0f), uv0, uv1);
-    }
+    drawPreview();
 }
 
 } // namespace Aello::Edit

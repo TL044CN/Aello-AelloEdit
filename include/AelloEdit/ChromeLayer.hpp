@@ -29,6 +29,7 @@
 namespace Aello::GUI {
 
 class ImGuiLayer;
+class AssetPreviewLayer;
 
 } // namespace Aello::GUI
 
@@ -61,7 +62,9 @@ enum class LeftPanelMode { Entity, Material, Shader };
 class ChromeLayer : public ILayer {
 private:
     ResourceManager& mResourceManager;
-    SceneViewportLayer& mSceneViewport; ///< Non-owning - pushed as its own layer, see main.cpp
+    SceneViewportLayer& mSceneViewport;                  ///< Non-owning - pushed as its own layer, see main.cpp
+    Aello::GUI::AssetPreviewLayer& mPreviewLayer;        ///< Material editor's preview - pushed in main.cpp
+    Aello::GUI::AssetPreviewLayer& mBrowserPreviewLayer; ///< Resources browser's preview - pushed in main.cpp
     ResourceBrowserPanel mResourceBrowser;
     WorldsPanel mWorlds;
     InspectorPanel mInspector;
@@ -107,7 +110,12 @@ public:
     ///                   labels - see ViewportPanel::setImGuiLayer()'s own doc
     ///                   comment on why a live reference, not a font pointer,
     ///                   is what gets passed at this (construction) time
+    /// @param previewLayer The offscreen preview layer the Material editor drives
+    /// @param browserPreviewLayer The offscreen preview layer the Resources
+    ///                            browser's detail pane drives - both pushed in
+    ///                            main.cpp, must outlive this layer
     ChromeLayer(ResourceManager& resourceManager, IRenderer& renderer, SceneViewportLayer& sceneViewport,
+                Aello::GUI::AssetPreviewLayer& previewLayer, Aello::GUI::AssetPreviewLayer& browserPreviewLayer,
                 Aello::GUI::ImGuiLayer& imguiLayer);
 
     void onAttach(IRenderer& renderer) override;

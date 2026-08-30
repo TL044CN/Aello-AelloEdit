@@ -1,12 +1,92 @@
+/**
+ * @file ScenePanel.cpp
+ * @author Shodan
+ * @brief Dockable panel showing the current scene's entity hierarchy
+ * @version 0.1
+ * @date 2026-08-29
+ *
+ * @copyright Copyright (c) 2026
+ *
+ */
 #include "AelloEdit/Panels/ScenePanel.hpp"
 
 #include "AelloEdit/SceneViewportLayer.hpp"
 
 #include <imgui.h>
 
+#include <algorithm>
+#include <cstring>
 #include <string>
 
+namespace {
+
+void copyToBuffer(char* buffer, std::size_t size, const std::string& text) {
+    std::size_t n = std::min(text.size(), size - 1);
+    std::memcpy(buffer, text.data(), n);
+    buffer[n] = '\0';
+}
+
+} // namespace
+
 namespace Aello::Edit {
+
+void ScenePanel::drawWorldSection() {
+    WorldMetadata* meta = mScene->getWorldMetadata();
+    if (not meta) return;
+
+    if (not ImGui::IsAnyItemActive()) {
+        copyToBuffer(mWorldNameBuf.data(), mWorldNameBuf.size(), meta->name);
+        mConstantRows.clear();
+        for (const auto& [key, value] : meta->constants) {
+            std::array<char, 256> buffer{};
+            copyToBuffer(buffer.data(), buffer.size(), value);
+            mConstantRows.emplace_back(key, buffer);
+        }
+        std::sort(mConstantRows.begin(), mConstantRows.end(), [](const auto& a, const auto& b) {
+            return a.first < b.first;
+        });
+    }
+
+    if (not ImGui::CollapsingHeader("World", ImGuiTreeNodeFlags_DefaultOpen)) return;
+
+    if (ImGui::InputText("Name", mWorldNameBuf.data(), mWorldNameBuf.size())) {
+        meta->name = mWorldNameBuf.data();
+        mScene->markSceneDirty();
+    }
+    if (ImGui::InputFloat3("Gravity", &meta->gravity.x)) mScene->markSceneDirty();
+
+    ImGui::SeparatorText("Constants");
+    for (auto& [key, buffer] : mConstantRows) {
+        ImGui::PushID(key.c_str());
+        ImGui::TextUnformatted(key.c_str());
+        ImGui::SameLine(130.0f);
+        ImGui::SetNextItemWidth(-40.0f);
+        if (ImGui::InputText("##value", buffer.data(), buffer.size())) {
+            meta->constants[key] = buffer.data();
+            mScene->markSceneDirty();
+        }
+        ImGui::SameLine();
+        if (ImGui::SmallButton("-")) {
+            meta->constants.erase(key);
+            mScene->markSceneDirty();
+        }
+        ImGui::PopID();
+    }
+
+    ImGui::SetNextItemWidth(120.0f);
+    ImGui::InputText("##newConstant", mNewConstantKeyBuf.data(), mNewConstantKeyBuf.size());
+    ImGui::SameLine();
+    bool hasKey = mNewConstantKeyBuf[0] != '\0';
+    ImGui::BeginDisabled(not hasKey || meta->constants.count(mNewConstantKeyBuf.data()) != 0);
+    if (ImGui::SmallButton("+ Add constant")) {
+        meta->constants[mNewConstantKeyBuf.data()] = "";
+        mNewConstantKeyBuf[0] = '\0';
+        mScene->markSceneDirty();
+    }
+    ImGui::EndDisabled();
+
+    ImGui::Separator();
+}
 
 void ScenePanel::draw() {
     ImGui::Begin("Scene");
@@ -16,6 +96,8 @@ void ScenePanel::draw() {
         ImGui::End();
         return;
     }
+
+    drawWorldSection();
 
     if (ImGui::Button("New Entity")) {
         Entity entity = mScene->createEntity("Entity");

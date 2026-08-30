@@ -66,7 +66,9 @@ bool drawSpriteComponent(void* componentPtr) {
     }
 
     if (drawField("size", sprite.size)) changed = true;
-    if (drawField("color", sprite.color)) changed = true;
+    // A vertex-colour tint the sprite's shader multiplies into its albedo -
+    // shown as a swatch, not a raw float3.
+    if (ImGui::ColorEdit3("color", &sprite.color.x)) changed = true;
     if (drawField("flipX", sprite.flipX)) changed = true;
 
     return changed;

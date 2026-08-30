@@ -3,8 +3,8 @@
  * @author Shodan
  * @brief Editor over a selected material's fields, embedded in ChromeLayer's
  *        unified left-side property panel
- * @version 0.2
- * @date 2026-08-29
+ * @version 0.4
+ * @date 2026-08-30
  *
  * @copyright Copyright (c) 2026
  *
@@ -12,11 +12,8 @@
 #pragma once
 
 #include "AelloEdit/Panels/ShaderPickerModal.hpp"
-#include "AelloEdit/PreviewIcons.hpp"
 
-#include <Aello_GUI/Debug/DebugPreviewAtlas.hpp>
-
-#include <Aello/Renderer/UVRect.hpp>
+#include <Aello/Renderer/TextureBinding.hpp>
 #include <Aello/Resource/IMaterialAsset.hpp>
 #include <Aello/Resource/Resource_fwd.hpp>
 
@@ -26,6 +23,9 @@
 #include <filesystem>
 #include <functional>
 #include <memory>
+#include <string>
+#include <utility>
+#include <vector>
 
 namespace Aello {
 
@@ -33,15 +33,20 @@ class IRenderer;
 
 } // namespace Aello
 
+namespace Aello::GUI {
+
+class AssetPreviewLayer;
+
+} // namespace Aello::GUI
+
 namespace Aello::Edit {
 
 /// @brief Hand-written field editor for the currently selected IMaterialAsset
 class MaterialEditorPanel {
 private:
-    static constexpr uint32_t cePreviewSizePx = 96;
-
-    ResourceManager* mResourceManager = nullptr; ///< Non-owning - set via setup()
-    IRenderer* mRenderer = nullptr;              ///< Non-owning - set via setup()
+    ResourceManager* mResourceManager = nullptr;            ///< Non-owning - set via setup()
+    IRenderer* mRenderer = nullptr;                         ///< Non-owning - set via setup()
+    Aello::GUI::AssetPreviewLayer* mPreviewLayer = nullptr; ///< Non-owning - set via setup()
     std::filesystem::path mProjectDir;
 
     std::shared_ptr<IMaterialAsset> mSelected;
@@ -51,9 +56,15 @@ private:
     std::array<char, 256> mVertexShaderBuf{};
     std::array<char, 256> mFragmentShaderBuf{};
 
-    Aello::GUI::DebugPreviewAtlasHandle mPreviewAtlas;
+    /// @brief The selected material's shaders' set=1 texture bindings, resolved on
+    ///        select() - the rows the Textures section draws
+    std::vector<std::pair<std::string, TextureShape>> mTextureSlots;
+
+    /// @brief ImGui handle for mPreviewLayer's render target - the target is
+    ///        created once and reused, so this is acquired once and never freed
+    ///        (matches every other editor panel; ImGui_ImplVulkan_Shutdown
+    ///        reclaims it)
     VkDescriptorSet mPreviewTextureId = VK_NULL_HANDLE;
-    UVRect mPreviewUv;
 
     /// @brief Fired when a shader field's picker resolves to a chosen/created
     ///        shader - see setOnShaderChosen()
@@ -73,18 +84,31 @@ private:
     ///        mOnShaderChosen with the picker's own (absolute) result
     void requestShaderPick(std::array<char, 256>& buffer, ShaderPickerModal::Stage stage);
 
-    /// @brief Re-bake mPreviewAtlas/mPreviewTextureId from mEditData.albedo -
-    ///        call once on select(), then again only when Albedo actually edits
-    void rebakePreview();
+    /// @brief Resolve mTextureSlots from the selected material's shaders' set=1
+    ///        texture bindings - empty if the shaders can't be loaded yet
+    void refreshTextureSlots();
+
+    /// @brief Queue the offscreen lit preview to (re)instantiate the selected
+    ///        material - safe to call from drawContent(), applied next frame
+    void requestPreview();
+
+    /// @brief Draw the "Textures" section - one row per shader texture binding
+    /// @return true if any binding was reassigned/cleared this frame
+    bool drawTextureSection();
+
+    /// @brief Draw the live offscreen preview image + its cube/sphere toggle
+    void drawPreview();
 
 public:
-    /// @param resourceManager Used to build the preview's own texture asset
-    /// @note This must outlive the panel
-    /// @param renderer Used to build the preview's own thumbnail atlas - must
-    ///                 outlive this panel
-    void setup(ResourceManager& resourceManager, IRenderer& renderer) {
+    /// @param resourceManager Resolves the material's shaders/textures - must
+    ///                        outlive this panel
+    /// @param renderer Instantiates the preview material - must outlive this panel
+    /// @param previewLayer The shared offscreen preview layer this panel drives -
+    ///                     must outlive this panel
+    void setup(ResourceManager& resourceManager, IRenderer& renderer, Aello::GUI::AssetPreviewLayer& previewLayer) {
         mResourceManager = &resourceManager;
         mRenderer = &renderer;
+        mPreviewLayer = &previewLayer;
     }
 
     /// @brief Set the currently open project's directory
@@ -98,7 +122,7 @@ public:
     }
 
     /// @brief Select `material` for editing - takes a fresh working copy of its
-    ///        current data and re-bakes the preview immediately
+    ///        current data and (re)queues the preview
     /// @param material A loaded material asset
     void select(std::shared_ptr<IMaterialAsset> material);
 

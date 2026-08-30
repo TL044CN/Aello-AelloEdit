@@ -10,7 +10,13 @@
  */
 #pragma once
 
+#include <Aello/Core/Id.hpp>
+
+#include <array>
 #include <functional>
+#include <string>
+#include <utility>
+#include <vector>
 
 namespace Aello::Edit {
 
@@ -27,6 +33,20 @@ private:
     ///        Entity)
     std::function<void()> mOnEntitySelected;
 
+    /// @name World-metadata edit buffers (fixed-size, the editor's convention)
+    /// @details Re-synced from the open World's WorldMetadata every frame no ImGui
+    ///          item is active - safe because every edit is written straight back
+    ///          to the model, so the two only diverge when the model changed
+    ///          underneath (a different World opened / its id was just minted)
+    ///@{
+    std::array<char, 256> mWorldNameBuf{};
+    std::array<char, 128> mNewConstantKeyBuf{};
+    std::vector<std::pair<std::string, std::array<char, 256>>> mConstantRows;
+    ///@}
+
+    /// @brief Draw the "World" section - name, gravity, and the constants map
+    void drawWorldSection();
+
 public:
     /// @param scene The scene to list entities of
     /// @note The scene must outlive this panel, or be re-set via another setScene() call first
@@ -41,7 +61,7 @@ public:
     void setOnEntitySelected(std::function<void()> callback) {
         mOnEntitySelected = std::move(callback);
     }
-    
+
     /// @brief Draw the panel
     void draw();
 };

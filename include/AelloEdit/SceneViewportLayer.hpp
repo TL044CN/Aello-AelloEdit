@@ -13,10 +13,12 @@
 
 #include "AelloEdit/GizmoCubeRenderable.hpp"
 #include "AelloEdit/GridRenderable.hpp"
+#include "AelloEdit/LightGizmoRenderable.hpp"
 
 #include <Aello/ECS/Entity.hpp>
 #include <Aello/ECS/Registry.hpp>
 #include <Aello/Renderer/ILayer.hpp>
+#include <Aello/Renderer/Light.hpp>
 #include <Aello/Resource/Resource_fwd.hpp>
 #include <Aello/World/IWorldAsset.hpp>
 
@@ -81,7 +83,6 @@ private:
     std::vector<Entity> mPendingRebuilds; ///< See queueRenderableRebuild()
 
     std::shared_ptr<IRenderTarget> mRenderTarget;
-    std::shared_ptr<ICamera> mCamera;
     OrbitCameraController* mOrbitController = nullptr; ///< Non-owning - owned by ILayer::mCameraController
 
     /// @brief The viewport's own reference grid - built once in onAttach(),
@@ -97,9 +98,24 @@ private:
     std::unique_ptr<RGizmoCube> mGizmo;
     std::shared_ptr<IPipeline> mGizmoPipeline;
 
+    /// @brief Wireframe range/direction gizmos for the scene's light entities -
+    ///        rebuilt in onUpdate() only when the light set or selection changed
+    std::unique_ptr<RLightGizmos> mLightGizmos;
+    std::shared_ptr<IPipeline> mLightGizmoPipeline;
+    std::size_t mLightGizmoSignature = 0;
+
     /// @brief The actual open-world logic, run once it's safe to (see this
     ///        class's own doc comment on mPendingOpenPath)
     void applyOpenWorld(const std::filesystem::path& path, IRenderer& renderer);
+
+    /// @brief Rebuild the light-gizmo wireframe geometry if the lights or the
+    ///        selection changed since last frame
+    void refreshLightGizmos(IRenderer& renderer);
+
+    /// @brief Keep a fallback key light in place while the open world defines no
+    ///        light entities of its own, so geometry isn't rendered at ambient
+    ///        only. Removed as soon as the world has a real light.
+    void ensureViewportLighting();
 
     /// @brief The actual renderable-rebuild logic, run once it's safe to - see
     ///        queueRenderableRebuild(). Dispatches to whichever of the two
@@ -169,6 +185,12 @@ public:
     /// @brief Write mWorldData back to disk via IWorldAsset::save() - a no-op if
     ///        no World is open
     void save();
+
+    /// @brief Get the open World's document metadata for a panel to edit in place;
+    ///        nullptr if no World is open. Call markSceneDirty() after edits.
+    WorldMetadata* getWorldMetadata() {
+        return mWorldAsset ? &mWorldData.metadata : nullptr;
+    }
 
     /// @brief Get the live Registry every entity/component lives in
     Registry& getRegistry() {

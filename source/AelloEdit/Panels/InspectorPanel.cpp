@@ -77,6 +77,9 @@ void InspectorPanel::drawContent() {
                     mScene->markSceneDirty();
                 }
                 mScene->syncTransformToRenderable(entity);
+                // A light's position/direction is derived from its Transform, so a
+                // Transform edit has to re-run updateLightsFromRegistry() too.
+                mScene->markLightsDirty();
             }
         }
     } else if (not isPrefab && ImGui::Button("Add Transform")) {

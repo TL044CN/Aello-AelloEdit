@@ -17,6 +17,7 @@
 #include <Aello/Platform/GLFW/GLFWWindow.hpp>
 #include <Aello/Platform/Vulkan/VulkanRenderer.hpp>
 #include <Aello_GUI/Core/ImGuiLayer.hpp>
+#include <Aello_GUI/Debug/AssetPreviewLayer.hpp>
 
 #include <GLFW/glfw3.h>
 
@@ -40,6 +41,14 @@ void MyApp::onInit() {
     auto& sceneViewportRef = *sceneViewport;
     pushLayer(std::move(sceneViewport), Aello::LayerPurpose::Game);
 
+    auto materialPreview = std::make_unique<Aello::GUI::AssetPreviewLayer>(320, 320, *mResourceManager);
+    auto& materialPreviewRef = *materialPreview;
+    pushLayer(std::move(materialPreview), Aello::LayerPurpose::Game);
+
+    auto browserPreview = std::make_unique<Aello::GUI::AssetPreviewLayer>(256, 256, *mResourceManager);
+    auto& browserPreviewRef = *browserPreview;
+    pushLayer(std::move(browserPreview), Aello::LayerPurpose::Game);
+
     // Constructed (not pushed) here, ahead of ChromeLayer, purely so ChromeLayer
     // can hold a live reference for its own viewport gizmo labels - it must
     // still be *pushed* last (see ImGuiLayer's own doc comment on why), which
@@ -48,7 +57,8 @@ void MyApp::onInit() {
         std::make_unique<Aello::GUI::ImGuiLayer>(*mWindow, std::vector<std::filesystem::path>{"fonts/DejaVuSans.ttf"});
     auto& imguiLayerRef = *imguiLayer;
 
-    pushLayer(std::make_unique<Aello::Edit::ChromeLayer>(*mResourceManager, renderer, sceneViewportRef, imguiLayerRef),
+    pushLayer(std::make_unique<Aello::Edit::ChromeLayer>(*mResourceManager, renderer, sceneViewportRef,
+                                                         materialPreviewRef, browserPreviewRef, imguiLayerRef),
               Aello::LayerPurpose::Overlay);
     pushLayer(std::move(imguiLayer), Aello::LayerPurpose::Overlay);
 }
