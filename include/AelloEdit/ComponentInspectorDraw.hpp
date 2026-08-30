@@ -16,12 +16,57 @@
 #include <imgui.h>
 
 #include <glm/gtc/quaternion.hpp>
+#include <glm/mat3x3.hpp>
 
+#include <algorithm>
+#include <cmath>
 #include <cstring>
 #include <string>
 #include <type_traits>
 
 namespace Aello::Edit {
+
+namespace Detail {
+
+/// @brief Decompose `value` into extrinsic-XYZ Euler degrees (apply X, then
+///        Y, then Z - i.e. the rotation matrix is Rz*Ry*Rx) - the exact
+///        inverse of eulerDegreesToQuat() below, hand-derived from Rz*Ry*Rx's
+///        closed form rather than glm::eulerAngles()/pitch()/yaw()/roll(),
+///        which use a mismatched convention against glm::quat(vec3) and
+///        silently flip the sign of the X and Z axes for compound rotations
+///        (that mismatch was the actual cause of "the first and third
+///        rotation fields spin the wrong way").
+inline glm::vec3 quatToEulerDegrees(const glm::quat& value) {
+    glm::mat3 m = glm::mat3_cast(value);
+    glm::vec3 radians;
+    // m[col][row] (glm is column-major) - see this function's own doc comment
+    // for the Rz*Ry*Rx derivation these indices come from.
+    float sinY = std::clamp(-m[0][2], -1.0f, 1.0f);
+    radians.y = std::asin(sinY);
+    float cosY = std::cos(radians.y); // >= 0, asin's principal range is [-90,90]
+    if (cosY > 1e-6f) {
+        radians.x = std::atan2(m[1][2], m[2][2]);
+        radians.z = std::atan2(m[0][1], m[0][0]);
+    } else {
+        // Gimbal lock (pitch at +-90deg): X and Z become the same axis - fold
+        // everything into Z, leave X at 0, rather than an undefined atan2(0,0).
+        radians.x = 0.0f;
+        radians.z = std::atan2(-m[1][0], m[1][1]);
+    }
+    return glm::degrees(radians);
+}
+
+/// @brief The exact inverse of quatToEulerDegrees() above - see its own doc
+///        comment
+inline glm::quat eulerDegreesToQuat(const glm::vec3& degrees) {
+    glm::vec3 radians = glm::radians(degrees);
+    glm::quat qx = glm::angleAxis(radians.x, glm::vec3(1.0f, 0.0f, 0.0f));
+    glm::quat qy = glm::angleAxis(radians.y, glm::vec3(0.0f, 1.0f, 0.0f));
+    glm::quat qz = glm::angleAxis(radians.z, glm::vec3(0.0f, 0.0f, 1.0f));
+    return qz * qy * qx;
+}
+
+} // namespace Detail
 
 template<typename FieldT> bool drawField(const char* name, FieldT& value);
 

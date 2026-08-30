@@ -11,6 +11,9 @@
  */
 #pragma once
 
+#include "AelloEdit/GizmoCubeRenderable.hpp"
+#include "AelloEdit/GridRenderable.hpp"
+
 #include <Aello/ECS/Entity.hpp>
 #include <Aello/ECS/Registry.hpp>
 #include <Aello/Renderer/ILayer.hpp>
@@ -22,6 +25,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace Aello {
@@ -29,6 +33,8 @@ namespace Aello {
 class ICamera;
 class OrbitCameraController;
 class IRenderTarget;
+class IPipeline;
+struct SpriteComponent;
 
 } // namespace Aello
 
@@ -72,14 +78,47 @@ private:
 
     std::optional<Entity> mSelectedEntity;
     std::optional<std::filesystem::path> mPendingOpenPath;
+    std::vector<Entity> mPendingRebuilds; ///< See queueRenderableRebuild()
 
     std::shared_ptr<IRenderTarget> mRenderTarget;
     std::shared_ptr<ICamera> mCamera;
     OrbitCameraController* mOrbitController = nullptr; ///< Non-owning - owned by ILayer::mCameraController
 
+    /// @brief The viewport's own reference grid - built once in onAttach(),
+    ///        rendered directly in onShadowPass() outside the Registry/
+    ///        RenderableRef path (never an ECS entity, never saved into a
+    ///        World) - see GridRenderable.hpp's own doc comment
+    std::unique_ptr<RGrid> mGrid;
+    std::shared_ptr<IPipeline> mGridPipeline;
+
+    /// @brief The viewport's own orientation-indicator cube - see
+    ///        GizmoCubeRenderable.hpp's own doc comment. Repositioned every
+    ///        frame from the current camera in onUpdate().
+    std::unique_ptr<RGizmoCube> mGizmo;
+    std::shared_ptr<IPipeline> mGizmoPipeline;
+
     /// @brief The actual open-world logic, run once it's safe to (see this
     ///        class's own doc comment on mPendingOpenPath)
     void applyOpenWorld(const std::filesystem::path& path, IRenderer& renderer);
+
+    /// @brief The actual renderable-rebuild logic, run once it's safe to - see
+    ///        queueRenderableRebuild(). Dispatches to whichever of the two
+    ///        applies to `entity` (a live SpriteComponent, or an inline
+    ///        placement's meshPath/materialPath) - a no-op for neither
+    ///        (e.g. a prefab-sourced entity, not supported yet).
+    void applyRenderableRebuild(Entity entity, IRenderer& renderer);
+    void applySpriteRebuild(Entity entity, IRenderer& renderer, SpriteComponent& sprite);
+    void applyMeshRebuild(Entity entity, IRenderer& renderer, const WorldEntityPlacement& placement);
+
+    /// @brief Whether `candidate` (a materialPath string as stored in
+    ///        EntityData/SpriteComponent, possibly relative) refers to the same
+    ///        material as `changedPath` (already-resolved/absolute) - resolves
+    ///        `candidate` through the same ResourceManager path rules (see
+    ///        ResourceManager::setBaseDirectory()) instead of a raw string
+    ///        compare, so a relative and an absolute reference to the same file
+    ///        still match. A cheap cache hit if `candidate` is already loaded;
+    ///        false (not thrown) if it can't be resolved/loaded at all.
+    bool materialPathMatches(const std::string& candidate, const std::filesystem::path& changedPath) const;
 
 public:
     /// @param widthPx Fixed width of the offscreen render target, in pixels
@@ -184,6 +223,44 @@ public:
     /// @throws Exceptions::AssetException if prefabPath can't be loaded
     Entity placePrefab(const std::filesystem::path& prefabPath, IRenderer& renderer);
 
+    /// @brief Push `entity`'s current live Transform into its RenderableRef's
+    ///        renderable (a cheap in-place update - no pipeline/GPU-buffer
+    ///        rebuild), so an Inspector Transform edit actually moves/rotates/
+    ///        scales it in the viewport
+    /// @details A no-op if `entity` has no RenderableRef, no Transform, or a
+    ///          renderable type this doesn't know how to sync (only RMesh/
+    ///          RSprite are handled today). Call after every Transform field
+    ///          edit, not just once - cheap enough to call every frame while
+    ///          dragging a slider, unlike queueRenderableRebuild()'s deferred
+    ///          rebuild (which tears down and rebuilds GPU resources, meant
+    ///          for a material/mesh reference actually changing, not a value
+    ///          that moves continuously while being dragged).
+    void syncTransformToRenderable(Entity entity);
+
+    /// @brief Queue rebuilding `entity`'s RenderableRef from its current
+    ///        SpriteComponent or mesh/material placement - applied at the next
+    ///        onUpdate() (GPU-resource teardown/rebuild, same deferral
+    ///        reasoning as openWorld())
+    /// @details Call after editing a field that affects the live renderable
+    ///          (a SpriteComponent's materialPath) - so the change actually
+    ///          shows up in the viewport, not just in the saved file
+    void queueRenderableRebuild(Entity entity);
+
+    /// @brief Notify this layer that the asset at `path` was saved/changed -
+    ///        queues a renderable rebuild for every live, non-prefab entity
+    ///        whose mesh/material or SpriteComponent references it
+    /// @details Call from wherever a material gets saved (e.g.
+    ///          MaterialEditorPanel's Save button) so an edited material shows
+    ///          up immediately on every entity using it, without reopening the
+    ///          World. Prefab-sourced entities aren't matched yet - their
+    ///          mesh/material references live inside the prefab's own
+    ///          IEntityAsset data, not this layer's own WorldData.
+    /// @param path The changed asset's path, as saved/loaded - matched by
+    ///             direct string comparison against each placement's own
+    ///             stored path, so both must be absolute (true of every real
+    ///             UI flow in AelloEdit today) for this to find anything
+    void notifyAssetChanged(const std::filesystem::path& path);
+
     /// @brief Destroy `entity` and remove its placement from mWorldData
     /// @details Only safe for an entity without a RenderableRef - see
     ///          hasRenderable()'s own doc comment. No-op (does nothing) if
@@ -210,11 +287,29 @@ public:
         return mRenderTarget;
     }
 
+    /// @brief Get the render target's fixed width/height aspect ratio - the
+    ///        render target itself has no in-place resize (see this class's
+    ///        own doc comment), so ViewportPanel uses this to letterbox its
+    ///        display within a dockable panel of a different aspect ratio,
+    ///        rather than stretching/distorting the image to fill it
+    float getAspectRatio() const {
+        return static_cast<float>(mWidthPx) / static_cast<float>(mHeightPx);
+    }
+
     /// @brief Get the orbit camera controller driving this layer's one viewport
     ///        camera - for ViewportPanel to forward drag/scroll input into
     ///        directly, same pattern as Aello_GUI::PreviewWindow
     OrbitCameraController& getOrbitController() const {
         return *mOrbitController;
+    }
+
+    /// @brief Get the camera-orientation gizmo's current world-space position
+    ///        and edge length, or nullopt if it hasn't been built yet (before
+    ///        onAttach()) - for ViewportPanel to project its 6 face centers
+    ///        into screen space and draw axis-name labels over them
+    std::optional<std::pair<glm::vec3, float>> getGizmoPlacement() const {
+        if (not mGizmo) return std::nullopt;
+        return std::make_pair(mGizmo->getPosition(), mGizmo->getSize());
     }
 };
 

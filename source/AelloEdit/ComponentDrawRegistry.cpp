@@ -28,4 +28,16 @@ const ComponentDrawEntry* ComponentDrawRegistry::find(std::type_index type) cons
     return nullptr;
 }
 
+namespace {
+std::filesystem::path gProjectDirectory;
+} // namespace
+
+void setComponentDrawProjectDirectory(const std::filesystem::path& dir) {
+    gProjectDirectory = dir;
+}
+
+const std::filesystem::path& getComponentDrawProjectDirectory() {
+    return gProjectDirectory;
+}
+
 } // namespace Aello::Edit

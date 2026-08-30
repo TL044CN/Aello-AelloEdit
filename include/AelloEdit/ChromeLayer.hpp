@@ -25,6 +25,12 @@
 #include <filesystem>
 #include <optional>
 
+namespace Aello::GUI {
+
+class ImGuiLayer;
+
+} // namespace Aello::GUI
+
 namespace Aello::Edit {
 
 /// @brief Draws AelloEdit's editor shell every frame: a full-viewport dockspace
@@ -95,7 +101,12 @@ public:
     ///                      from and write edits through - must outlive this
     ///                      layer (pushed as its own Application layer in
     ///                      main.cpp, before this one)
-    ChromeLayer(ResourceManager& resourceManager, IRenderer& renderer, SceneViewportLayer& sceneViewport);
+    /// @param imguiLayer Forwarded to ViewportPanel for its gizmo axis-name
+    ///                   labels - see ViewportPanel::setImGuiLayer()'s own doc
+    ///                   comment on why a live reference, not a font pointer,
+    ///                   is what gets passed at this (construction) time
+    ChromeLayer(ResourceManager& resourceManager, IRenderer& renderer, SceneViewportLayer& sceneViewport,
+                Aello::GUI::ImGuiLayer& imguiLayer);
 
     void onAttach(IRenderer& renderer) override;
     void onDetach() override;

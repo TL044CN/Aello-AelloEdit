@@ -12,15 +12,28 @@
 #include "AelloEdit/SceneViewportLayer.hpp"
 
 #include <Aello/Camera/OrbitCameraController.hpp>
+#include <Aello/Core/Id.hpp>
+#include <Aello/Core/Logger.hpp>
 #include <Aello/ECS/Transform.hpp>
 #include <Aello/Platform/Vulkan/VulkanPerspectiveCamera.hpp>
+#include <Aello/Renderer/IPipeline.hpp>
 #include <Aello/Renderer/IRenderTarget.hpp>
 #include <Aello/Renderer/IRenderer.hpp>
+#include <Aello/Renderer/IShader.hpp>
 #include <Aello/Renderer/RenderableRef.hpp>
+#include <Aello/Renderer/Renderables/MeshRenderable.hpp>
+#include <Aello/Renderer/Renderables/SpriteRenderable.hpp>
+#include <Aello/Renderer/SpriteComponent.hpp>
+#include <Aello/Resource/IMaterialAsset.hpp>
+#include <Aello/Resource/IMeshAsset.hpp>
 #include <Aello/Resource/ResourceManager.hpp>
 #include <Aello/World/IEntityAsset.hpp>
 
+#include <cmath>
+
 #include <glm/glm.hpp>
+
+#include <exception>
 
 namespace Aello::Edit {
 
@@ -37,12 +50,43 @@ void SceneViewportLayer::onAttach(IRenderer& renderer) {
     auto controller = std::make_unique<OrbitCameraController>(camera, glm::vec3(0.0f), 8.0f, 0.0f, glm::radians(20.0f));
     mOrbitController = controller.get();
     setCameraController(std::move(controller));
+
+    auto gridVertexShader = renderer.loadShader(IShader::Stage::Vertex, "shaders/grid_vert.spv");
+    auto gridFragmentShader = renderer.loadShader(IShader::Stage::Fragment, "shaders/grid_frag.spv");
+    PipelineDesc gridPipelineDesc = PipelineDesc{}
+                                        .withShader(gridVertexShader)
+                                        .withShader(gridFragmentShader)
+                                        .withBlendMode(BlendMode::Alpha)
+                                        .withCullMode(CullMode::None)
+                                        .withDepthWrite(false);
+    mGridPipeline = renderer.createOffscreenPipeline(gridPipelineDesc, *mRenderTarget);
+
+    constexpr float ceGridSizeUnits = 50.0f;
+    mGrid = std::make_unique<RGrid>(mGridPipeline->getDescriptor(), ceGridSizeUnits);
+    mGrid->onInit(renderer);
+
+    auto gizmoVertexShader = renderer.loadShader(IShader::Stage::Vertex, "shaders/gizmo_vert.spv");
+    auto gizmoFragmentShader = renderer.loadShader(IShader::Stage::Fragment, "shaders/gizmo_frag.spv");
+    PipelineDesc gizmoPipelineDesc = PipelineDesc{}
+                                         .withShader(gizmoVertexShader)
+                                         .withShader(gizmoFragmentShader)
+                                         .withFrontFace(MeshDirection::CounterClockwise)
+                                         .withCullMode(CullMode::Back)
+                                         .withDepthTest(false)
+                                         .withDepthWrite(false);
+    mGizmoPipeline = renderer.createOffscreenPipeline(gizmoPipelineDesc, *mRenderTarget);
+
+    constexpr float ceGizmoSizeUnits = 0.2f;
+    mGizmo = std::make_unique<RGizmoCube>(mGizmoPipeline->getDescriptor(), ceGizmoSizeUnits);
+    mGizmo->onInit(renderer);
 }
 
 void SceneViewportLayer::onDetach() {}
 
 void SceneViewportLayer::onDestroy(IRenderer& renderer) {
     if (hasWorldOpen()) destroyEntities(mRegistry, renderer);
+    if (mGrid) mGrid->onDestroy(renderer);
+    if (mGizmo) mGizmo->onDestroy(renderer);
 }
 
 void SceneViewportLayer::onRender(IRenderer& /*renderer*/) {}
@@ -51,6 +95,18 @@ void SceneViewportLayer::onShadowPass(IRenderer& renderer) {
     if (not mRenderTarget) return;
     renderer.beginOffscreenPass(*mRenderTarget);
     if (hasWorldOpen()) renderEntities(mRegistry, renderer);
+    if (mGrid && mGridPipeline) {
+        mGridPipeline->bind(renderer);
+        pushCameraTo(*mGridPipeline, renderer);
+        mGrid->onRender(*mGridPipeline);
+        mGridPipeline->unbind(renderer);
+    }
+    if (mGizmo && mGizmoPipeline) {
+        mGizmoPipeline->bind(renderer);
+        pushCameraTo(*mGizmoPipeline, renderer);
+        mGizmo->onRender(*mGizmoPipeline);
+        mGizmoPipeline->unbind(renderer);
+    }
     renderer.endOffscreenPass();
 }
 
@@ -61,7 +117,16 @@ void SceneViewportLayer::onUpdate(float deltaTime, IRenderer& renderer) {
         applyOpenWorld(path, renderer);
     }
 
+    if (not mPendingRebuilds.empty()) {
+        std::vector<Entity> pending = std::move(mPendingRebuilds);
+        mPendingRebuilds.clear();
+        for (Entity entity : pending)
+            applyRenderableRebuild(entity, renderer);
+    }
+
     updateCameraController(deltaTime);
+
+    if (mGizmo && mCamera) mGizmo->updatePlacement(*mCamera);
 
     if (hasWorldOpen()) {
         updateLightsFromRegistry(mRegistry);
@@ -103,7 +168,7 @@ void SceneViewportLayer::applyOpenWorld(const std::filesystem::path& path, IRend
 
     mWorldAsset = mResourceManager.load<IWorldAsset>(path);
     mWorldData = *mWorldAsset->getData();
-    mLiveEntities = mWorldAsset->instantiate(mRegistry, renderer);
+    mLiveEntities = mWorldAsset->instantiate(mRegistry, renderer, mRenderTarget.get());
     mDirty = false;
     markLightsDirty();
 }
@@ -118,7 +183,10 @@ std::string SceneViewportLayer::getEntityLabel(Entity entity) const {
     for (std::size_t i = 0; i < mLiveEntities.size(); ++i) {
         if (mLiveEntities[i] != entity) continue;
         const WorldEntityPlacement& placement = mWorldData.entities[i];
-        if (placement.prefabPath) return std::filesystem::path(*placement.prefabPath).filename().string();
+        if (placement.prefabPath) {
+            if (placement.nameOverride && not placement.nameOverride->empty()) return *placement.nameOverride;
+            return std::filesystem::path(*placement.prefabPath).filename().string();
+        }
         return placement.inlineEntity.name.empty() ? "Entity" : placement.inlineEntity.name;
     }
     return "Entity";
@@ -135,11 +203,124 @@ bool SceneViewportLayer::hasRenderable(Entity entity) {
     return mRegistry.tryGet<RenderableRef>(entity) != nullptr;
 }
 
+void SceneViewportLayer::syncTransformToRenderable(Entity entity) {
+    RenderableRef* ref = mRegistry.tryGet<RenderableRef>(entity);
+    Transform* transform = mRegistry.tryGet<Transform>(entity);
+    if (not ref || not ref->renderable || not transform) return;
+
+    if (auto* mesh = dynamic_cast<RMesh*>(ref->renderable.get())) {
+        // Full orientation, not just yaw - see RMesh::setTransform()'s
+        // glm::quat overload's own doc comment.
+        mesh->setTransform(transform->position, transform->orientation, transform->scale.x);
+    } else if (auto* sprite = dynamic_cast<RSprite*>(ref->renderable.get())) {
+        if (not ref->pipeline) return;
+        // RSprite is a flat quad - only in-plane (Z-axis) rotation applies, so
+        // yaw extraction is correct here, unlike the RMesh case above. Its
+        // *position* still has a real Z (depth), unrelated to that rotation -
+        // see setCenter()'s glm::vec3 overload.
+        float yawRadians = 2.0f * std::atan2(transform->orientation.y, transform->orientation.w);
+        sprite->setCenter(*ref->pipeline, transform->position);
+        sprite->setRotation(*ref->pipeline, yawRadians);
+    }
+}
+
+void SceneViewportLayer::queueRenderableRebuild(Entity entity) {
+    mPendingRebuilds.push_back(entity);
+}
+
+bool SceneViewportLayer::materialPathMatches(const std::string& candidate,
+                                             const std::filesystem::path& changedPath) const {
+    try {
+        return mResourceManager.load<IMaterialAsset>(candidate)->getPath() == changedPath;
+    } catch (const std::exception&) {
+        return false;
+    }
+}
+
+void SceneViewportLayer::notifyAssetChanged(const std::filesystem::path& path) {
+    for (std::size_t i = 0; i < mLiveEntities.size(); ++i) {
+        const WorldEntityPlacement& placement = mWorldData.entities[i];
+        if (placement.prefabPath) continue; // not matched yet - see this method's own doc comment
+        Entity entity = mLiveEntities[i];
+
+        if (placement.inlineEntity.materialPath && materialPathMatches(*placement.inlineEntity.materialPath, path)) {
+            queueRenderableRebuild(entity);
+            continue;
+        }
+        if (SpriteComponent* sprite = mRegistry.tryGet<SpriteComponent>(entity)) {
+            if (materialPathMatches(sprite->materialPath, path)) queueRenderableRebuild(entity);
+        }
+    }
+}
+
+void SceneViewportLayer::applyRenderableRebuild(Entity entity, IRenderer& renderer) {
+    if (not mRegistry.isValid(entity)) return;
+
+    if (SpriteComponent* sprite = mRegistry.tryGet<SpriteComponent>(entity)) {
+        applySpriteRebuild(entity, renderer, *sprite);
+        return;
+    }
+
+    WorldEntityPlacement* placement = getPlacement(entity);
+    if (placement && not placement->prefabPath) applyMeshRebuild(entity, renderer, *placement);
+}
+
+void SceneViewportLayer::applySpriteRebuild(Entity entity, IRenderer& renderer, SpriteComponent& sprite) {
+    try {
+        auto materialAsset = mResourceManager.load<IMaterialAsset>(sprite.materialPath);
+        MaterialInstance material = materialAsset->instantiate(renderer, mRenderTarget.get());
+        std::shared_ptr<IPipeline> pipeline = material.pipeline; // copy out before moving material below
+
+        Transform* transform = mRegistry.tryGet<Transform>(entity);
+        glm::vec3 center = transform ? transform->position : glm::vec3(0.0f);
+        auto renderable = RSprite::fromMaterial(std::move(material), center, sprite.size, sprite.color, sprite.flipX);
+        renderable->onInit(renderer);
+
+        if (RenderableRef* old = mRegistry.tryGet<RenderableRef>(entity)) {
+            if (old->renderable) old->renderable->onDestroy(renderer);
+        }
+        mRegistry.emplace<RenderableRef>(entity, renderable, pipeline);
+    } catch (const std::exception& e) {
+        AELLO_LOG_WARNING("SceneViewportLayer",
+                          "Sprite material '{}' could not be loaded, leaving the previous "
+                          "renderable in place: {}",
+                          sprite.materialPath, e.what());
+    }
+}
+
+void SceneViewportLayer::applyMeshRebuild(Entity entity, IRenderer& renderer, const WorldEntityPlacement& placement) {
+    if (not placement.inlineEntity.meshPath || not placement.inlineEntity.materialPath) return;
+
+    try {
+        auto meshAsset = mResourceManager.load<IMeshAsset>(*placement.inlineEntity.meshPath);
+        auto materialAsset = mResourceManager.load<IMaterialAsset>(*placement.inlineEntity.materialPath);
+
+        Transform* transform = mRegistry.tryGet<Transform>(entity);
+        glm::vec3 center = transform ? transform->position : glm::vec3(0.0f);
+        float scale = transform ? transform->scale.x : 1.0f;
+        glm::quat orientation = transform ? transform->orientation : glm::quat(1.0f, 0.0f, 0.0f, 0.0f);
+
+        auto renderable = std::make_shared<RMesh>(materialAsset, meshAsset, center, scale, 0.0f, mRenderTarget.get());
+        renderable->setTransform(center, orientation, scale); // full 3D rotation, not just yaw
+        renderable->onInit(renderer);
+
+        if (RenderableRef* old = mRegistry.tryGet<RenderableRef>(entity)) {
+            if (old->renderable) old->renderable->onDestroy(renderer);
+        }
+        mRegistry.emplace<RenderableRef>(entity, renderable, renderable->getMaterial().pipeline);
+    } catch (const std::exception& e) {
+        AELLO_LOG_WARNING("SceneViewportLayer",
+                          "Mesh material '{}' could not be loaded, leaving the previous renderable in place: {}",
+                          *placement.inlineEntity.materialPath, e.what());
+    }
+}
+
 Entity SceneViewportLayer::createEntity(const std::string& name) {
     Entity entity = mRegistry.create();
     mRegistry.emplace<Transform>(entity, Transform{});
 
     WorldEntityPlacement placement;
+    placement.id = generateId();
     placement.inlineEntity.name = name;
     placement.inlineEntity.transform = Transform{};
     mWorldData.entities.push_back(std::move(placement));
@@ -150,9 +331,10 @@ Entity SceneViewportLayer::createEntity(const std::string& name) {
 
 Entity SceneViewportLayer::placePrefab(const std::filesystem::path& prefabPath, IRenderer& renderer) {
     auto prefab = mResourceManager.load<IEntityAsset>(prefabPath);
-    Entity entity = prefab->instantiate(mRegistry, renderer);
+    Entity entity = prefab->instantiate(mRegistry, renderer, mRenderTarget.get());
 
     WorldEntityPlacement placement;
+    placement.id = generateId();
     placement.prefabPath = prefabPath.string();
     mWorldData.entities.push_back(std::move(placement));
     mLiveEntities.push_back(entity);

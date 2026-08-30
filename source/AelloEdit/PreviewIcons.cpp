@@ -1,3 +1,13 @@
+/**
+ * @file PreviewIcons.cpp
+ * @author Shodan
+ * @brief Generic per-asset-kind icons and small CPU-baked preview thumbnails
+ * @version 0.1
+ * @date 2026-08-30
+ *
+ * @copyright Copyright (c) 2026
+ *
+ */
 #include "AelloEdit/PreviewIcons.hpp"
 
 #include <Aello/Resource/IFontAsset.hpp>
@@ -89,9 +99,14 @@ void drawGenericIcon(ImDrawList& drawList, const ImVec2& min, const ImVec2& max,
     }
 }
 
-std::vector<uint8_t> bakeLitSpherePixels(uint32_t size, const glm::vec3& baseColor) {
+std::vector<uint8_t> bakeLitSpherePixels(uint32_t size, const glm::vec3& baseColor, float roughness, float metallic,
+                                         const glm::vec3& emissive) {
     std::vector<uint8_t> pixels(static_cast<size_t>(size) * size * 4, 0);
     glm::vec3 lightDir = glm::normalize(glm::vec3(-0.5f, 0.6f, 1.0f));
+    glm::vec3 viewDir(0.0f, 0.0f, 1.0f); // camera looks straight at the sphere along +Z
+    glm::vec3 halfVec = glm::normalize(lightDir + viewDir);
+    float shininess = glm::mix(4.0f, 128.0f, glm::clamp(1.0f - roughness, 0.0f, 1.0f));
+    glm::vec3 specularTint = glm::mix(glm::vec3(0.04f), baseColor, glm::clamp(metallic, 0.0f, 1.0f));
     float radius = static_cast<float>(size) * 0.5f;
     glm::vec2 center(radius, radius);
 
@@ -109,8 +124,12 @@ std::vector<uint8_t> bakeLitSpherePixels(uint32_t size, const glm::vec3& baseCol
             float z = std::sqrt(std::max(0.0f, radius * radius - distSq));
             glm::vec3 normal = glm::normalize(glm::vec3(p.x, -p.y, z));
             float ndotl = std::max(0.0f, glm::dot(normal, lightDir));
-            glm::vec3 color = baseColor * (0.2f + 0.8f * ndotl);
-            color = glm::clamp(color, glm::vec3(0.0f), glm::vec3(1.0f));
+            float ndoth = std::max(0.0f, glm::dot(normal, halfVec));
+
+            glm::vec3 diffuse = baseColor * (1.0f - metallic) * (0.2f + 0.8f * ndotl);
+            float specularStrength = std::pow(ndoth, shininess) * (1.0f - roughness * 0.7f);
+            glm::vec3 specular = specularTint * specularStrength;
+            glm::vec3 color = glm::clamp(diffuse + specular + emissive, glm::vec3(0.0f), glm::vec3(1.0f));
 
             pixels[index + 0] = static_cast<uint8_t>(color.r * 255.0f);
             pixels[index + 1] = static_cast<uint8_t>(color.g * 255.0f);

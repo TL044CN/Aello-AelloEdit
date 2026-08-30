@@ -21,6 +21,8 @@
 
 #include <imgui.h>
 
+#include <cstring>
+
 namespace Aello::Edit {
 
 void InspectorPanel::drawContent() {
@@ -40,15 +42,41 @@ void InspectorPanel::drawContent() {
     WorldEntityPlacement* placement = mScene->getPlacement(entity);
     bool isPrefab = placement && placement->prefabPath.has_value();
 
+    if (placement) {
+        // A prefab-referenced placement's display name lives in its own
+        // nameOverride (the prefab file's own name isn't editable here); an
+        // inline placement's is just its EntityData::name - see
+        // SceneViewportLayer::getEntityLabel()'s own doc comment.
+        std::string name = isPrefab ? placement->nameOverride.value_or("") : placement->inlineEntity.name;
+        char buffer[256];
+        std::strncpy(buffer, name.c_str(), sizeof(buffer) - 1);
+        buffer[sizeof(buffer) - 1] = '\0';
+        if (ImGui::InputText("Name", buffer, sizeof(buffer))) {
+            if (isPrefab) {
+                placement->nameOverride = std::string(buffer);
+            } else {
+                placement->inlineEntity.name = buffer;
+            }
+            mScene->markSceneDirty();
+        }
+        // Read-only - assigned once by the engine when the entity/placement was
+        // first created (see generateId()), never user-editable
+        ImGui::TextDisabled("ID: %llu", static_cast<unsigned long long>(placement->id));
+        ImGui::Spacing();
+    }
+
     if (Transform* transform = registry.tryGet<Transform>(entity)) {
         if (ImGui::CollapsingHeader("Transform", ImGuiTreeNodeFlags_DefaultOpen)) {
-            if (drawComponentInspector(*transform) && placement) {
-                if (isPrefab) {
-                    placement->transformOverride = *transform;
-                } else {
-                    placement->inlineEntity.transform = *transform;
+            if (drawComponentInspector(*transform)) {
+                if (placement) {
+                    if (isPrefab) {
+                        placement->transformOverride = *transform;
+                    } else {
+                        placement->inlineEntity.transform = *transform;
+                    }
+                    mScene->markSceneDirty();
                 }
-                mScene->markSceneDirty();
+                mScene->syncTransformToRenderable(entity);
             }
         }
     } else if (not isPrefab && ImGui::Button("Add Transform")) {
@@ -72,7 +100,7 @@ void InspectorPanel::drawContent() {
             if (ImGui::CollapsingHeader(drawEntry->label.c_str(), ImGuiTreeNodeFlags_DefaultOpen)) {
                 if (drawEntry->draw(component)) {
                     entry.syncLiveToData(registry, entity, placement->inlineEntity);
-                    drawEntry->onChanged(*mScene);
+                    drawEntry->onChanged(*mScene, entity);
                 }
                 if (ImGui::SmallButton("Remove")) {
                     entry.removeFrom(registry, entity, placement->inlineEntity);

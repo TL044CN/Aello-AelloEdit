@@ -109,11 +109,12 @@ void ResourceBrowserPanel::rebuildRows() {
     Aello::GUI::DebugPreviewAtlas debugAtlas;
     auto iconPx = static_cast<uint32_t>(ceIconSize);
 
-    // --- Materials: baked lit sphere, tinted by the material's own albedo.
+    // --- Materials: baked lit sphere, shaded by the material's own albedo/roughness/metallic/emissive.
     std::vector<Pending> materialPending;
     for (const auto& material : mResourceManager.getLoaded<IMaterialAsset>()) {
         std::string key = "material:" + material->getPath().string();
-        auto pixels = bakeLitSpherePixels(iconPx, glm::vec3(material->getAlbedo()));
+        auto pixels = bakeLitSpherePixels(iconPx, glm::vec3(material->getAlbedo()), material->getRoughness(),
+                                          material->getMetallic(), material->getEmissive());
         auto tex = std::make_shared<ITextureAsset>(iconPx, iconPx, ITexture::Format::RGBA8, std::move(pixels),
                                                    mResourceManager.getImageDecoders());
         debugAtlas.addSource(key, tex, glm::uvec2(iconPx, iconPx));

@@ -63,7 +63,8 @@ void MaterialEditorPanel::rebakePreview() {
     if (not mResourceManager || not mRenderer) return;
 
     Aello::GUI::DebugPreviewAtlas atlas;
-    auto pixels = bakeLitSpherePixels(cePreviewSizePx, glm::vec3(mEditData.albedo));
+    auto pixels = bakeLitSpherePixels(cePreviewSizePx, glm::vec3(mEditData.albedo), mEditData.roughness,
+                                      mEditData.metallic, mEditData.emissive);
     auto texture = std::make_shared<ITextureAsset>(cePreviewSizePx, cePreviewSizePx, ITexture::Format::RGBA8,
                                                    std::move(pixels), mResourceManager->getImageDecoders());
     atlas.addSource("preview", texture, glm::uvec2(cePreviewSizePx, cePreviewSizePx));
@@ -87,7 +88,7 @@ void MaterialEditorPanel::drawContent() {
     ImGui::Separator();
 
     bool changed = false;
-    bool albedoChanged = false;
+    bool previewChanged = false;
 
     ImGui::TextUnformatted("Vertex Shader:");
     ImGui::SameLine();
@@ -139,16 +140,23 @@ void MaterialEditorPanel::drawContent() {
 
     if (ImGui::ColorEdit4("Albedo", &mEditData.albedo.x)) {
         changed = true;
-        albedoChanged = true;
+        previewChanged = true;
     }
-    if (ImGui::SliderFloat("Roughness", &mEditData.roughness, 0.0f, 1.0f)) changed = true;
-    if (ImGui::SliderFloat("Metallic", &mEditData.metallic, 0.0f, 1.0f)) changed = true;
+    if (ImGui::SliderFloat("Roughness", &mEditData.roughness, 0.0f, 1.0f)) {
+        changed = true;
+        previewChanged = true;
+    }
+    if (ImGui::SliderFloat("Metallic", &mEditData.metallic, 0.0f, 1.0f)) {
+        changed = true;
+        previewChanged = true;
+    }
     if (ImGui::ColorEdit3("Emissive", &mEditData.emissive.x, ImGuiColorEditFlags_Float | ImGuiColorEditFlags_HDR)) {
         changed = true;
+        previewChanged = true;
     }
 
     if (changed) mDirty = true;
-    if (albedoChanged) rebakePreview();
+    if (previewChanged) rebakePreview();
 
     ImGui::Separator();
     ImGui::BeginDisabled(not mDirty);
@@ -158,7 +166,7 @@ void MaterialEditorPanel::drawContent() {
         try {
             mSelected->save(mEditData);
             mDirty = false;
-            if (mOnSaved) mOnSaved();
+            if (mOnSaved) mOnSaved(mSelected->getPath());
         } catch (const std::exception& e) {
             AELLO_LOG_WARNING("MaterialEditorPanel", "Failed to save {}: {}", mSelected->getPath().string(), e.what());
         }

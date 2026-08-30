@@ -10,6 +10,8 @@
  */
 #pragma once
 
+#include <Aello/ECS/Entity.hpp>
+
 #include <filesystem>
 #include <string>
 #include <typeindex>
@@ -19,20 +21,15 @@ namespace Aello::Edit {
 
 class SceneViewportLayer;
 
-/// @brief One AELLO_REGISTER_COMPONENT'd type's ImGui drawing operations,
-///        kept entirely separate from Aello::ComponentRegistry so AelloEngine
-///        never depends on ImGui. Keyed by the same std::type_index every
-///        Aello::ComponentRegistryEntry uses, so a
-///        ComponentRegistryEntry::tryGetLiveErased() result can be safely
-///        cast back to T* here - both registries are populated, for a given
-///        T, by matched, hand-written registration calls (see
-///        registerComponentDraws()), never derived independently.
+/// @brief ImGui drawing operations for a registered component type,
+///        kept separate so AelloEngine never depends on ImGui. Keyed by
+///        std::type_index to match ComponentRegistry entries for safe casting.
 struct ComponentDrawEntry {
     std::type_index type;
     std::string label;             ///< CollapsingHeader text, e.g. "Point Light"
     bool (*draw)(void* component); ///< Returns true if a field changed this frame
-    /// @brief Called after draw() returns true
-    void (*onChanged)(SceneViewportLayer&);
+    /// @brief Called after draw() returns true, with the edited entity
+    void (*onChanged)(SceneViewportLayer&, Entity);
 };
 
 class ComponentDrawRegistry {
@@ -49,5 +46,12 @@ private:
 /// @brief Register every known component type's ImGui draw entry - call once,
 ///        before the first Inspector draw (see ChromeLayer's constructor)
 void registerComponentDraws();
+
+/// @brief Set the open project's root directory - used by draw entries that
+///        browse project-relative assets (e.g. SpriteComponent's Select button)
+void setComponentDrawProjectDirectory(const std::filesystem::path& dir);
+
+/// @brief Get the directory set by setComponentDrawProjectDirectory()
+const std::filesystem::path& getComponentDrawProjectDirectory();
 
 } // namespace Aello::Edit

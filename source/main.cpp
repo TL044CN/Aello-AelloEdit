@@ -20,6 +20,9 @@
 
 #include <GLFW/glfw3.h>
 
+#include <filesystem>
+#include <vector>
+
 void MyApp::onInit() {
     mName = "AelloEdit";
     mSize = {1280, 720};
@@ -37,9 +40,17 @@ void MyApp::onInit() {
     auto& sceneViewportRef = *sceneViewport;
     pushLayer(std::move(sceneViewport), Aello::LayerPurpose::Game);
 
-    pushLayer(std::make_unique<Aello::Edit::ChromeLayer>(*mResourceManager, renderer, sceneViewportRef),
+    // Constructed (not pushed) here, ahead of ChromeLayer, purely so ChromeLayer
+    // can hold a live reference for its own viewport gizmo labels - it must
+    // still be *pushed* last (see ImGuiLayer's own doc comment on why), which
+    // this preserves below.
+    auto imguiLayer =
+        std::make_unique<Aello::GUI::ImGuiLayer>(*mWindow, std::vector<std::filesystem::path>{"fonts/DejaVuSans.ttf"});
+    auto& imguiLayerRef = *imguiLayer;
+
+    pushLayer(std::make_unique<Aello::Edit::ChromeLayer>(*mResourceManager, renderer, sceneViewportRef, imguiLayerRef),
               Aello::LayerPurpose::Overlay);
-    pushLayer(std::make_unique<Aello::GUI::ImGuiLayer>(*mWindow), Aello::LayerPurpose::Overlay);
+    pushLayer(std::move(imguiLayer), Aello::LayerPurpose::Overlay);
 }
 
 void MyApp::onUpdate(float /*deltaTime*/) {}

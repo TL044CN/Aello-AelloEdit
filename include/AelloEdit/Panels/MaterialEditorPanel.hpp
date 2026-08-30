@@ -35,7 +35,6 @@ class IRenderer;
 
 namespace Aello::Edit {
 
-
 /// @brief Hand-written field editor for the currently selected IMaterialAsset
 class MaterialEditorPanel {
 private:
@@ -64,8 +63,9 @@ private:
     ///        setOnEditCurrentShaderRequested()
     std::function<void(const std::filesystem::path&)> mOnEditCurrentShaderRequested;
 
-    /// @brief Fired right after a successful Save - see setOnSaved()
-    std::function<void()> mOnSaved;
+    /// @brief Fired right after a successful Save, with the saved material's
+    ///        path - see setOnSaved()
+    std::function<void(std::filesystem::path)> mOnSaved;
 
     /// @brief Open ShaderPickerModal for `stage`, writing whatever it resolves
     ///        to into `buffer` (as a "shaders/<file>" project-relative string,
@@ -117,8 +117,8 @@ public:
     }
 
     /// @brief Set the callback fired right after a successful Save
-    /// @param callback Called after the material is saved
-    void setOnSaved(std::function<void()> callback) {
+    /// @param callback Called with the saved material's path
+    void setOnSaved(std::function<void(std::filesystem::path)> callback) {
         mOnSaved = std::move(callback);
     }
 

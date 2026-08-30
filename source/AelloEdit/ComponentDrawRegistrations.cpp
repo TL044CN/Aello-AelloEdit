@@ -11,12 +11,15 @@
  */
 #include "AelloEdit/ComponentDrawRegistry.hpp"
 #include "AelloEdit/ComponentInspectorDraw.hpp"
+#include "AelloEdit/Panels/MaterialPickerModal.hpp"
 #include "AelloEdit/SceneViewportLayer.hpp"
 
 #include <Aello/Renderer/LightComponents.hpp>
 #include <Aello/Renderer/SpriteComponent.hpp>
 #include <Aello_Physics/Components/Colliders.hpp>
 #include <Aello_Physics/Components/RigidBody.hpp>
+
+#include <imgui.h>
 
 #include <typeindex>
 #include <utility>
@@ -29,16 +32,64 @@ template<Reflected T> bool drawErased(void* component) {
     return drawComponentInspector(*static_cast<T*>(component));
 }
 
-void markSceneOnly(SceneViewportLayer& scene) {
+// Set by the material picker's callback, which fires from MaterialPickerModal::draw()
+// - called earlier in the frame than drawSpriteComponent() itself (see
+// ChromeLayer::onRender()) - so drawSpriteComponent() can't detect the pick
+// via its own same-frame widget interactions. Consumed (and cleared) on the
+// very next drawSpriteComponent() call, which is always the entity the picker
+// was opened from (only one entity's Inspector - and one picker - can be
+// active at a time).
+bool gSpriteMaterialJustPicked = false;
+
+// Hand-drawn instead of going through drawComponentInspector(): materialPath
+// references another asset, so it gets a "Select" button (MaterialPickerModal)
+// instead of a plain drawField<std::string> text box - see that modal's own
+// doc comment on why a raw path/asset ID typed in by hand is still accepted.
+bool drawSpriteComponent(void* componentPtr) {
+    auto& sprite = *static_cast<SpriteComponent*>(componentPtr);
+    bool changed = false;
+
+    if (gSpriteMaterialJustPicked) {
+        gSpriteMaterialJustPicked = false;
+        changed = true;
+    }
+
+    ImGui::TextUnformatted("Material:");
+    ImGui::SameLine();
+    ImGui::TextDisabled("%s", sprite.materialPath.empty() ? "(none)" : sprite.materialPath.c_str());
+    if (ImGui::SmallButton("Select##SpriteMaterial")) {
+        MaterialPickerModal::request(getComponentDrawProjectDirectory() / "materials", sprite.materialPath,
+                                     [&sprite](std::string picked) {
+                                         sprite.materialPath = std::move(picked);
+                                         gSpriteMaterialJustPicked = true;
+                                     });
+    }
+
+    if (drawField("size", sprite.size)) changed = true;
+    if (drawField("color", sprite.color)) changed = true;
+    if (drawField("flipX", sprite.flipX)) changed = true;
+
+    return changed;
+}
+
+void markSceneOnly(SceneViewportLayer& scene, Entity /*entity*/) {
     scene.markSceneDirty();
 }
 
-void markLightsAndScene(SceneViewportLayer& scene) {
+void markLightsAndScene(SceneViewportLayer& scene, Entity /*entity*/) {
     scene.markLightsDirty();
     scene.markSceneDirty();
 }
 
-template<Reflected T> void registerDraw(std::string label, void (*onChanged)(SceneViewportLayer&)) {
+// Also rebuilds the entity's live RenderableRef, so a newly-picked material
+// actually shows up in the viewport (not just in the saved file) - see
+// SceneViewportLayer::queueRenderableRebuild()'s own doc comment.
+void onSpriteChanged(SceneViewportLayer& scene, Entity entity) {
+    scene.markSceneDirty();
+    scene.queueRenderableRebuild(entity);
+}
+
+template<Reflected T> void registerDraw(std::string label, void (*onChanged)(SceneViewportLayer&, Entity)) {
     ComponentDrawRegistry::instance().add(
         ComponentDrawEntry{std::type_index(typeid(T)), std::move(label), &drawErased<T>, onChanged});
 }
@@ -49,7 +100,8 @@ void registerComponentDraws() {
     registerDraw<DirectionalLightComponent>("Directional Light", &markLightsAndScene);
     registerDraw<PointLightComponent>("Point Light", &markLightsAndScene);
     registerDraw<SpotLightComponent>("Spot Light", &markLightsAndScene);
-    registerDraw<SpriteComponent>("Sprite", &markSceneOnly);
+    ComponentDrawRegistry::instance().add(
+        ComponentDrawEntry{std::type_index(typeid(SpriteComponent)), "Sprite", &drawSpriteComponent, &onSpriteChanged});
     registerDraw<Aello::Physics::RigidBody>("Rigid Body", &markSceneOnly);
     registerDraw<Aello::Physics::SphereCollider>("Sphere Collider", &markSceneOnly);
     registerDraw<Aello::Physics::AABBCollider>("AABB Collider", &markSceneOnly);

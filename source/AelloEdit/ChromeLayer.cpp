@@ -12,6 +12,7 @@
 
 #include "AelloEdit/ComponentDrawRegistry.hpp"
 #include "AelloEdit/FileDialog.hpp"
+#include "AelloEdit/Panels/MaterialPickerModal.hpp"
 #include "AelloEdit/Panels/ShaderPickerModal.hpp"
 
 #include <Aello/Core/Logger.hpp>
@@ -57,7 +58,8 @@ void buildDefaultDockLayout(ImGuiID dockspaceId) {
 
 namespace Aello::Edit {
 
-ChromeLayer::ChromeLayer(ResourceManager& resourceManager, IRenderer& renderer, SceneViewportLayer& sceneViewport)
+ChromeLayer::ChromeLayer(ResourceManager& resourceManager, IRenderer& renderer, SceneViewportLayer& sceneViewport,
+                         Aello::GUI::ImGuiLayer& imguiLayer)
     : mResourceManager(resourceManager), mSceneViewport(sceneViewport), mResourceBrowser(resourceManager, renderer),
       mWorlds(resourceManager) {
     registerComponentDraws();
@@ -65,6 +67,7 @@ ChromeLayer::ChromeLayer(ResourceManager& resourceManager, IRenderer& renderer, 
     mInspector.setScene(&mSceneViewport);
     mScene.setScene(&mSceneViewport);
     mViewport.setScene(&mSceneViewport);
+    mViewport.setImGuiLayer(&imguiLayer);
     mScene.setOnEntitySelected([this]() {
         mLeftPanelMode = LeftPanelMode::Entity;
     });
@@ -78,22 +81,15 @@ ChromeLayer::ChromeLayer(ResourceManager& resourceManager, IRenderer& renderer, 
         mLeftPanelMode = LeftPanelMode::Material;
     });
     mMaterialEditor.setOnShaderChosen([this](const std::filesystem::path& path) {
-        // Pre-loads the shader into the editor for later, but deliberately does
-        // NOT switch mLeftPanelMode here - picking a shader for a material
-        // field is done from Material mode, and immediately yanking the view
-        // away to Shader mode hid the very field update this just made (see
-        // MaterialEditorPanel::requestShaderPick(), which already writes the
-        // picked path into the material's own buffer) - the user's next
-        // explicit "Edit" click (setOnEditCurrentShaderRequested below) or the
-        // Resources panel's Shaders tab is what should switch to Shader mode.
         mShaderEditor.openFromCompiledPath(path);
     });
     mMaterialEditor.setOnEditCurrentShaderRequested([this](const std::filesystem::path& path) {
         mShaderEditor.openFromCompiledPath(path);
         mLeftPanelMode = LeftPanelMode::Shader;
     });
-    mMaterialEditor.setOnSaved([this]() {
+    mMaterialEditor.setOnSaved([this](std::filesystem::path path) {
         mResourceBrowser.refresh();
+        mSceneViewport.notifyAssetChanged(path);
     });
     mResourceBrowser.setOnShaderSelected([this](std::filesystem::path path) {
         mShaderEditor.openShaderSource(path);
@@ -183,10 +179,12 @@ void ChromeLayer::drawToolbar() {
 }
 
 void ChromeLayer::openProject(const std::filesystem::path& dir) {
+    mResourceManager.setBaseDirectory(dir);
     mResourceBrowser.openProjectDirectory(dir);
     mWorlds.setProjectDirectory(dir);
     mShaderEditor.setProjectDirectory(dir);
     mMaterialEditor.setProjectDirectory(dir);
+    setComponentDrawProjectDirectory(dir);
 }
 
 void ChromeLayer::createProjectScaffold(const std::filesystem::path& dir) {
@@ -217,6 +215,7 @@ void ChromeLayer::onRender(IRenderer& renderer) {
     drawToolbar();
     FileDialog::draw();
     ShaderPickerModal::draw();
+    MaterialPickerModal::draw();
 
     ImGuiID dockspaceId = ImGui::GetID("AelloEditDockspace");
     if (not ImGui::DockBuilderGetNode(dockspaceId)) buildDefaultDockLayout(dockspaceId);

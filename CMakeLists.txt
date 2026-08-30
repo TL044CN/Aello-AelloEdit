@@ -60,6 +60,13 @@ set_target_properties(Aello_Edit PROPERTIES
 
 aello_gui_add_shaders(Aello_Edit)
 
+# AelloEdit's own reference-grid shader (SceneViewportLayer's grid floor plane) -
+# a fixed asset bundled with the editor itself, not something an opened project
+# provides, so it's compiled the same way as the engine's own demo shaders
+# (AelloTest/CMakeLists.txt's aello_add_shaders() call), not through the
+# runtime ShaderCompiler an opened project's own materials use.
+aello_add_shaders(Aello_Edit ${CMAKE_CURRENT_SOURCE_DIR}/shaders)
+
 aello_add_fonts(Aello_Edit ${CMAKE_CURRENT_SOURCE_DIR}/fonts)
 
 # Baked at configure time for ShaderEditorPanel's runtime glslc/dxc invocation -
