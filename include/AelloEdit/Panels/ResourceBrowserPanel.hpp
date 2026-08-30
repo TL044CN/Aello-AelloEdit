@@ -36,41 +36,13 @@ class IRenderer;
 
 namespace Aello::Edit {
 
-/// @brief Lets AelloEdit open an arbitrary project directory and see what's in it -
-///        the foundation every other panel's own asset pickers build on
-/// @details One tab per kind (Materials, Textures - atlases included, Meshes,
-///          Entities, Fonts, Sounds, Shaders; worlds live in WorldsPanel instead,
-///          not here - see ChromeLayer, which docks it alongside ScenePanel).
-///          Every row shows an icon with its name underneath: an unloaded row
-///          always shows a generic per-kind icon (see PreviewIcons.hpp); a
-///          loaded row shows real content where there's something meaningful to
-///          show (a texture as a textured quad, a material as a CPU-baked lit
-///          sphere tinted by its own albedo, a font as its own real "Aa" glyphs) or
-///          still a generic icon where there isn't (meshes, sounds, shaders).
-///          Unlike Aello_GUI::MaterialDebugWindow (a fixed snapshot taken once at
-///          construction), this panel rebuilds its rows on refresh() - loading a
-///          new asset is a core editor workflow, not a one-off debug snapshot.
-///          Once a project is open, hot-reload is enabled on the ResourceManager -
-///          Aello::Application::run() already polls checkForChanges() every frame
-///          and dispatches AssetReloadedEvent to every layer's onAssetReloaded()
-///          (see ChromeLayer's own override, which calls onAssetReloaded() below),
-///          so an already-loaded asset edited on disk (externally, outside
-///          AelloEdit) refreshes its row/thumbnail on its own, without a manual
-///          Refresh click. Every row's icon also responds to hover (a highlight
-///          outline + a tooltip showing its full path) and right-click (a
-///          Duplicate/Delete context menu - Delete only enabled for a not-yet-
-///          loaded row, since nothing in ResourceManager can unload an asset
-///          that's already loaded, a real engine gap, not an oversight here).
+/// @brief Lets AelloEdit open an arbitrary project directory and see what's in it
 class ResourceBrowserPanel {
 private:
     static constexpr float ceIconSize = 44.0f;
     static constexpr float ceCellSize = 64.0f;
 
-    /// @brief One row, loaded or not - hasThumbnail picks real packed content
-    ///        (uv/atlas) vs. a generic per-kind icon (see PreviewIcons.hpp).
-    ///        path is always the row's real file path, loaded or not - used for
-    ///        the Load button when unloaded, and for click-to-edit/Duplicate/
-    ///        Delete regardless of loaded state.
+    /// @brief One row, loaded or not
     struct Row {
         std::string caption;
         IconKind kind = IconKind::Material;
@@ -110,21 +82,16 @@ private:
     std::function<void(std::filesystem::path)> mOnPlaceEntityRequested;
 
     /// @brief Draw the "New Material" button + its name-entry popup, and create the
-    ///        file/load it on confirm - see IMaterialAsset::writeNewFile(). Also
-    ///        generates+compiles a fresh starter vertex/fragment shader pair for
-    ///        the new material (see ShaderTemplates.hpp) rather than referencing
-    ///        shader paths that may not exist yet in a brand-new project.
+    ///        file/load it on confirm
     void drawNewMaterialModal();
 
     /// @brief Draw the "+ New Entity" button - prompts for a name (via
     ///        FileDialog::requestPromptText) and creates a blank prefab (a
-    ///        Transform, nothing else) via IEntityAsset::writeNewFile() - distinct
-    ///        from ScenePanel's own "New Entity" (which adds a live entity to
-    ///        the currently open World, not a standalone reusable prefab file)
+    ///        Transform, nothing else) via IEntityAsset::writeNewFile()
     void drawNewEntityButton();
 
     /// @brief Draw a "+ Add ..." button that imports an existing file from
-    ///        anywhere on disk into this project - see importFile()
+    ///        anywhere on disk into this project
     /// @param label The button's own label, e.g. "+ Add Texture"
     /// @param dialogTitle The native file picker's window title
     /// @param filterPatterns Glob patterns (e.g. "*.png") the picker restricts to
@@ -136,8 +103,7 @@ private:
                           const std::vector<std::string>& filterPatterns, const std::string& subdirName,
                           const std::function<void(const std::filesystem::path&)>& load);
 
-    /// @brief The actual "+ Add ..." logic once a file's been picked - see
-    ///        drawImportButton()
+    /// @brief The actual "+ Add ..." logic once a file's been picked
     void importFile(const std::string& dialogTitle, const std::vector<std::string>& filterPatterns,
                     const std::string& subdirName, const std::function<void(const std::filesystem::path&)>& load);
 
@@ -149,14 +115,14 @@ private:
                  const std::function<void(const std::filesystem::path&)>& load,
                  const std::function<void()>& extraHeader = nullptr);
     /// @return True if this row's underlying data changed this frame (a Load
-    ///          click, or a context-menu Duplicate/Delete) - the caller's row
-    ///          vector was just rebuilt out from under it, see drawTab()
+    ///          click, or a context-menu Duplicate/Delete)
     bool drawRow(Row& row, int& column, int columns, const std::function<void(const std::filesystem::path&)>& load);
 
 public:
-    /// @param resourceManager Scanned/loaded from, and polled for getLoaded<T>() - must
-    ///                        outlive this panel
-    /// @param renderer Used to build the shared thumbnail atlas - must outlive this panel
+    /// @brief Construct a ResourceBrowserPanel
+    /// @param resourceManager Scanned/loaded from, and polled for getLoaded<T>()
+    /// @param renderer Used to build the shared thumbnail atlas
+    /// @note resourceManager and renderer must outlive this panel
     ResourceBrowserPanel(ResourceManager& resourceManager, IRenderer& renderer);
 
     /// @brief Open a project directory: scanDirectory()s it (path->ID registration,
@@ -169,28 +135,23 @@ public:
         return mProjectDir;
     }
 
-    /// @brief Rebuild every row from current state - call after openProjectDirectory(),
-    ///        after loading an asset from an Unloaded row, or whenever the displayed
-    ///        list should reflect a change
+    /// @brief Rebuild every row from current state
     void refresh();
 
-    /// @brief Set the callback fired when a loaded Material row is clicked -
-    ///        wired by ChromeLayer to MaterialEditorPanel::select()
+    /// @brief Set the callback fired when a loaded Material row is clicked
     /// @param callback Takes the clicked row's own loaded IMaterialAsset
     void setOnMaterialSelected(std::function<void(std::shared_ptr<IMaterialAsset>)> callback) {
         mOnMaterialSelected = std::move(callback);
     }
 
-    /// @brief Set the callback fired when a Shader row is clicked - wired by
-    ///        ChromeLayer to ShaderEditorPanel::openShaderSource()
+    /// @brief Set the callback fired when a Shader row is clicked
     /// @param callback Takes the clicked row's own shader source path
     void setOnShaderSelected(std::function<void(std::filesystem::path)> callback) {
         mOnShaderSelected = std::move(callback);
     }
 
     /// @brief Set the callback fired when an Entity row's "Place in Scene"
-    ///        context menu item is clicked - wired by ChromeLayer to
-    ///        SceneViewportLayer::placePrefab()
+    ///        context menu item is clicked
     /// @param callback Takes the clicked row's own .entity.xml path
     void setOnPlaceEntityRequested(std::function<void(std::filesystem::path)> callback) {
         mOnPlaceEntityRequested = std::move(callback);
@@ -198,14 +159,14 @@ public:
 
     /// @brief Call from ChromeLayer::onAssetReloaded() (Application dispatches
     ///        AssetReloadedEvent to every layer that way, not via a raw ResourceManager
-    ///        event callback - see this class's own doc comment) - just refresh()es
+    ///        event callback
+    /// @note This is a convenience method to avoid having to manually call refresh()
+    ///       after each asset reload.
     void onAssetReloaded() {
         refresh();
     }
 
-    /// @brief Draw the panel - call once per frame from an ImGui-drawing layer's
-    ///        onRender(), before ImGuiLayer's own (see ImGuiLayer's doc comment on
-    ///        frame ordering)
+    /// @brief Draw the panel
     void draw();
 };
 

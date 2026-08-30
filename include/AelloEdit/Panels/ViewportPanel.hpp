@@ -26,13 +26,7 @@ class SceneViewportLayer;
 
 /// @brief Hosts SceneViewportLayer's offscreen render target as an ImGui::Image,
 ///        the same ImGui_ImplVulkan_AddTexture + cached VkDescriptorSet pattern
-///        Aello_GUI::PreviewWindow already uses for AssetPreviewLayer - re-binds
-///        lazily whenever the sampled IRenderTarget changes identity (there's no
-///        in-place resize on IRenderTarget, so a future resize-to-fit feature
-///        would recreate it under this panel). Left-drag orbits, scroll zooms,
-///        right-drag pans - driven directly against SceneViewportLayer::
-///        getOrbitController(), not the normal input-event dispatch (see
-///        SceneViewportLayer's own doc comment on why).
+///        Aello_GUI::PreviewWindow already uses for AssetPreviewLayer
 class ViewportPanel {
 private:
     SceneViewportLayer* mScene = nullptr; ///< Non-owning - set via setScene()
@@ -43,15 +37,12 @@ private:
     bool mPanning = false;
 
 public:
-    /// @param scene The scene to display the render target/orbit camera of -
-    ///              must outlive this panel, or be re-set via another
-    ///              setScene() call first
+    /// @param scene The scene to display the render target/orbit camera of
     void setScene(SceneViewportLayer* scene) {
         mScene = scene;
     }
 
-    /// @brief Draw the panel - call once per frame from an ImGui-drawing layer's
-    ///        onRender(), before ImGuiLayer's own
+    /// @brief Draw the panel
     void draw();
 };
 

@@ -15,16 +15,14 @@
 
 namespace Aello::Edit::ShaderPickerModal {
 
-/// @brief Which shader slot this picker is filling - decides the starter
-///        template used by "+ New Shader" (see ShaderTemplates.hpp)
+/// @brief Which shader slot this picker is filling
 enum class Stage { Vertex, Fragment };
 
 /// @brief Called with the chosen (or newly-created) shader's compiled .spv
 ///        path - not fired at all if the user cancels
 using Callback = std::function<void(std::filesystem::path)>;
 
-/// @brief Queue opening the picker - drawn (and its callback fired) from the
-///        next draw() call onward
+/// @brief Queue opening the picker
 /// @details Lists every shader source file found directly under
 ///          `projectShadersDir` (any stage - a vertex shader picker isn't
 ///          barred from picking a source someone happens to have named like a
