@@ -10,6 +10,7 @@
  */
 #pragma once
 
+#include "AelloEdit/Panels/AtlasEditorPanel.hpp"
 #include "AelloEdit/Panels/InspectorPanel.hpp"
 #include "AelloEdit/Panels/MaterialEditorPanel.hpp"
 #include "AelloEdit/Panels/ResourceBrowserPanel.hpp"
@@ -68,6 +69,7 @@ private:
     ViewportPanel mViewport;
     MaterialEditorPanel mMaterialEditor;
     ShaderEditorPanel mShaderEditor;
+    AtlasEditorPanel mAtlasEditor;
 
     LeftPanelMode mLeftPanelMode = LeftPanelMode::Entity;
 

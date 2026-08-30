@@ -98,6 +98,14 @@ ChromeLayer::ChromeLayer(ResourceManager& resourceManager, IRenderer& renderer, 
     mResourceBrowser.setOnPlaceEntityRequested([this](std::filesystem::path path) {
         mPendingPrefabPlacement = std::move(path);
     });
+
+    mAtlasEditor.setup(resourceManager, renderer);
+    mAtlasEditor.setOnSaved([this]() {
+        mResourceBrowser.refresh();
+    });
+    mResourceBrowser.setOnNewAtlasRequested([this](std::filesystem::path path) {
+        mAtlasEditor.open(path);
+    });
 }
 
 bool ChromeLayer::onAssetReloaded(const AssetReloadedEvent& /*event*/) {
@@ -184,6 +192,7 @@ void ChromeLayer::openProject(const std::filesystem::path& dir) {
     mWorlds.setProjectDirectory(dir);
     mShaderEditor.setProjectDirectory(dir);
     mMaterialEditor.setProjectDirectory(dir);
+    mAtlasEditor.setProjectDirectory(dir);
     setComponentDrawProjectDirectory(dir);
 }
 
@@ -216,6 +225,7 @@ void ChromeLayer::onRender(IRenderer& renderer) {
     FileDialog::draw();
     ShaderPickerModal::draw();
     MaterialPickerModal::draw();
+    mAtlasEditor.draw();
 
     ImGuiID dockspaceId = ImGui::GetID("AelloEditDockspace");
     if (not ImGui::DockBuilderGetNode(dockspaceId)) buildDefaultDockLayout(dockspaceId);

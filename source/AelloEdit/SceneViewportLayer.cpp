@@ -29,8 +29,6 @@
 #include <Aello/Resource/ResourceManager.hpp>
 #include <Aello/World/IEntityAsset.hpp>
 
-#include <cmath>
-
 #include <glm/glm.hpp>
 
 #include <exception>
@@ -214,13 +212,16 @@ void SceneViewportLayer::syncTransformToRenderable(Entity entity) {
         mesh->setTransform(transform->position, transform->orientation, transform->scale.x);
     } else if (auto* sprite = dynamic_cast<RSprite*>(ref->renderable.get())) {
         if (not ref->pipeline) return;
-        // RSprite is a flat quad - only in-plane (Z-axis) rotation applies, so
-        // yaw extraction is correct here, unlike the RMesh case above. Its
-        // *position* still has a real Z (depth), unrelated to that rotation -
-        // see setCenter()'s glm::vec3 overload.
-        float yawRadians = 2.0f * std::atan2(transform->orientation.y, transform->orientation.w);
+        // Full orientation, not an in-plane-only extraction - see RSprite::
+        // setRotation()'s glm::quat overload's own doc comment. (A previous
+        // version of this extracted a single "yaw" angle via
+        // atan2(orientation.y, orientation.w) - that's the formula for
+        // rotation about the Y axis, not RSprite's own Z-axis in-plane
+        // rotation, so an X or Y Transform edit silently did nothing
+        // visible while Z happened to look right - the real bug this
+        // replaces.)
         sprite->setCenter(*ref->pipeline, transform->position);
-        sprite->setRotation(*ref->pipeline, yawRadians);
+        sprite->setRotation(*ref->pipeline, transform->orientation);
     }
 }
 
@@ -274,6 +275,7 @@ void SceneViewportLayer::applySpriteRebuild(Entity entity, IRenderer& renderer, 
         Transform* transform = mRegistry.tryGet<Transform>(entity);
         glm::vec3 center = transform ? transform->position : glm::vec3(0.0f);
         auto renderable = RSprite::fromMaterial(std::move(material), center, sprite.size, sprite.color, sprite.flipX);
+        if (transform) renderable->setRotation(*pipeline, transform->orientation);
         renderable->onInit(renderer);
 
         if (RenderableRef* old = mRegistry.tryGet<RenderableRef>(entity)) {

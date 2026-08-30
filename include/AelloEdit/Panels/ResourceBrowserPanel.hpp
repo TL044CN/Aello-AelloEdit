@@ -81,6 +81,16 @@ private:
     ///        clicked - see setOnPlaceEntityRequested()
     std::function<void(std::filesystem::path)> mOnPlaceEntityRequested;
 
+    /// @brief Fired when "+ New Atlas" (after picking+importing a texture) or
+    ///        a Texture row's "New Atlas from this Texture" context menu item
+    ///        is clicked - see setOnNewAtlasRequested()
+    std::function<void(std::filesystem::path)> mOnNewAtlasRequested;
+
+    /// @brief Draw the "+ New Atlas" button - imports a texture (same
+    ///        picker+copy-into-project flow as drawImportButton()) then fires
+    ///        mOnNewAtlasRequested with the imported copy's own path
+    void drawNewAtlasButton();
+
     /// @brief Draw the "New Material" button + its name-entry popup, and create the
     ///        file/load it on confirm
     void drawNewMaterialModal();
@@ -155,6 +165,13 @@ public:
     /// @param callback Takes the clicked row's own .entity.xml path
     void setOnPlaceEntityRequested(std::function<void(std::filesystem::path)> callback) {
         mOnPlaceEntityRequested = std::move(callback);
+    }
+
+    /// @brief Set the callback fired when "+ New Atlas" or a Texture row's
+    ///        "New Atlas from this Texture" context menu item is clicked
+    /// @param callback Takes the source texture's own path
+    void setOnNewAtlasRequested(std::function<void(std::filesystem::path)> callback) {
+        mOnNewAtlasRequested = std::move(callback);
     }
 
     /// @brief Call from ChromeLayer::onAssetReloaded() (Application dispatches

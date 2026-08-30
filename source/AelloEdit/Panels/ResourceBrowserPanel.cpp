@@ -373,6 +373,16 @@ void ResourceBrowserPanel::drawNewEntityButton() {
     }
 }
 
+void ResourceBrowserPanel::drawNewAtlasButton() {
+    if (ImGui::SmallButton("+ New Atlas")) {
+        importFile("New Atlas - Pick Texture", {"*.png", "*.jpg", "*.jpeg"}, "textures",
+                   [this](const std::filesystem::path& p) {
+                       mResourceManager.load<ITextureAsset>(p);
+                       if (mOnNewAtlasRequested) mOnNewAtlasRequested(p);
+                   });
+    }
+}
+
 void ResourceBrowserPanel::drawImportButton(const char* label, const std::string& dialogTitle,
                                             const std::vector<std::string>& filterPatterns,
                                             const std::string& subdirName,
@@ -436,6 +446,13 @@ bool ResourceBrowserPanel::drawRow(Row& row, int& column, int columns,
     if (ImGui::BeginPopupContextItem("RowContextMenu")) {
         if (row.kind == IconKind::Entity && mOnPlaceEntityRequested) {
             if (ImGui::MenuItem("Place in Scene")) mOnPlaceEntityRequested(row.path);
+            ImGui::Separator();
+        }
+        // Textures and atlases share IconKind::Texture (see mTextureRows' own
+        // doc comment) - only a genuine image file makes sense as a new
+        // atlas's source, not an already-packed atlas manifest.
+        if (row.kind == IconKind::Texture && row.loaded && row.path.extension() != ".xml" && mOnNewAtlasRequested) {
+            if (ImGui::MenuItem("New Atlas from this Texture")) mOnNewAtlasRequested(row.path);
             ImGui::Separator();
         }
 
@@ -577,6 +594,8 @@ void ResourceBrowserPanel::draw() {
                                  [this](const std::filesystem::path& p) {
                                      mResourceManager.load<ITextureAtlasAsset>(p);
                                  });
+                ImGui::SameLine();
+                drawNewAtlasButton();
             });
         drawTab(
             "Meshes", mMeshRows,
