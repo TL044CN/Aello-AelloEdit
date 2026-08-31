@@ -67,6 +67,7 @@ void InspectorPanel::drawContent() {
 
     if (Transform* transform = registry.tryGet<Transform>(entity)) {
         if (ImGui::CollapsingHeader("Transform", ImGuiTreeNodeFlags_DefaultOpen)) {
+            drawVec3AxisHeader(); // position/rotation/scale are all vec3 - label the columns once
             if (drawComponentInspector(*transform)) {
                 if (placement) {
                     if (isPrefab) {
@@ -131,16 +132,13 @@ void InspectorPanel::drawContent() {
         }
     }
 
-    if (registry.tryGet<RenderableRef>(entity)) {
+    // An inline entity's mesh/material is edited through its Mesh component
+    // above; a prefab-sourced renderable is defined by the prefab file and
+    // isn't editable here yet.
+    if (isPrefab && registry.tryGet<RenderableRef>(entity)) {
         ImGui::Spacing();
         ImGui::SeparatorText("Renderable");
-        if (placement && not isPrefab && placement->inlineEntity.meshPath && placement->inlineEntity.materialPath) {
-            ImGui::Text("Mesh: %s", placement->inlineEntity.meshPath->c_str());
-            ImGui::Text("Material: %s", placement->inlineEntity.materialPath->c_str());
-        } else {
-            ImGui::TextDisabled("Mesh/material defined by this entity's prefab file.");
-        }
-        ImGui::TextDisabled("(Reassigning mesh/material isn't implemented yet.)");
+        ImGui::TextDisabled("Defined by this entity's prefab file.");
     }
 }
 

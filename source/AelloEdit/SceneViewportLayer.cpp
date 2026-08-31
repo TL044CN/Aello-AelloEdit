@@ -22,6 +22,7 @@
 #include <Aello/Renderer/IShader.hpp>
 #include <Aello/Renderer/Light.hpp>
 #include <Aello/Renderer/LightComponents.hpp>
+#include <Aello/Renderer/MeshComponent.hpp>
 #include <Aello/Renderer/RenderableRef.hpp>
 #include <Aello/Renderer/Renderables/MeshRenderable.hpp>
 #include <Aello/Renderer/Renderables/SpriteRenderable.hpp>
@@ -319,9 +320,9 @@ void SceneViewportLayer::syncTransformToRenderable(Entity entity) {
     if (not ref || not ref->renderable || not transform) return;
 
     if (auto* mesh = dynamic_cast<RMesh*>(ref->renderable.get())) {
-        // Full orientation, not just yaw - see RMesh::setTransform()'s
-        // glm::quat overload's own doc comment.
-        mesh->setTransform(transform->position, transform->orientation, transform->scale.x);
+        // Full orientation + per-axis scale - see RMesh::setTransform()'s
+        // glm::quat/glm::vec3 overload's own doc comment.
+        mesh->setTransform(transform->position, transform->orientation, transform->scale);
     } else if (auto* sprite = dynamic_cast<RSprite*>(ref->renderable.get())) {
         if (not ref->pipeline) return;
         // Full orientation, not an in-plane-only extraction - see RSprite::
@@ -356,9 +357,11 @@ void SceneViewportLayer::notifyAssetChanged(const std::filesystem::path& path) {
         if (placement.prefabPath) continue; // not matched yet - see this method's own doc comment
         Entity entity = mLiveEntities[i];
 
-        if (placement.inlineEntity.materialPath && materialPathMatches(*placement.inlineEntity.materialPath, path)) {
-            queueRenderableRebuild(entity);
-            continue;
+        if (MeshComponent* mesh = mRegistry.tryGet<MeshComponent>(entity)) {
+            if (not mesh->material.empty() && materialPathMatches(mesh->material, path)) {
+                queueRenderableRebuild(entity);
+                continue;
+            }
         }
         if (SpriteComponent* sprite = mRegistry.tryGet<SpriteComponent>(entity)) {
             if (materialPathMatches(sprite->materialPath, path)) queueRenderableRebuild(entity);
@@ -373,9 +376,10 @@ void SceneViewportLayer::applyRenderableRebuild(Entity entity, IRenderer& render
         applySpriteRebuild(entity, renderer, *sprite);
         return;
     }
-
-    WorldEntityPlacement* placement = getPlacement(entity);
-    if (placement && not placement->prefabPath) applyMeshRebuild(entity, renderer, *placement);
+    if (MeshComponent* mesh = mRegistry.tryGet<MeshComponent>(entity)) {
+        applyMeshRebuild(entity, renderer, *mesh);
+        return;
+    }
 }
 
 void SceneViewportLayer::applySpriteRebuild(Entity entity, IRenderer& renderer, SpriteComponent& sprite) {
@@ -402,20 +406,20 @@ void SceneViewportLayer::applySpriteRebuild(Entity entity, IRenderer& renderer, 
     }
 }
 
-void SceneViewportLayer::applyMeshRebuild(Entity entity, IRenderer& renderer, const WorldEntityPlacement& placement) {
-    if (not placement.inlineEntity.meshPath || not placement.inlineEntity.materialPath) return;
+void SceneViewportLayer::applyMeshRebuild(Entity entity, IRenderer& renderer, MeshComponent& mesh) {
+    if (mesh.mesh.empty() || mesh.material.empty()) return;
 
     try {
-        auto meshAsset = mResourceManager.load<IMeshAsset>(*placement.inlineEntity.meshPath);
-        auto materialAsset = mResourceManager.load<IMaterialAsset>(*placement.inlineEntity.materialPath);
+        auto meshAsset = mResourceManager.load<IMeshAsset>(mesh.mesh);
+        auto materialAsset = mResourceManager.load<IMaterialAsset>(mesh.material);
 
         Transform* transform = mRegistry.tryGet<Transform>(entity);
         glm::vec3 center = transform ? transform->position : glm::vec3(0.0f);
-        float scale = transform ? transform->scale.x : 1.0f;
+        glm::vec3 scale = transform ? transform->scale : glm::vec3(1.0f);
         glm::quat orientation = transform ? transform->orientation : glm::quat(1.0f, 0.0f, 0.0f, 0.0f);
 
-        auto renderable = std::make_shared<RMesh>(materialAsset, meshAsset, center, scale, 0.0f, mRenderTarget.get());
-        renderable->setTransform(center, orientation, scale); // full 3D rotation, not just yaw
+        auto renderable = std::make_shared<RMesh>(materialAsset, meshAsset, center, scale.x, 0.0f, mRenderTarget.get());
+        renderable->setTransform(center, orientation, scale); // full 3D rotation + per-axis scale
         renderable->onInit(renderer);
 
         if (RenderableRef* old = mRegistry.tryGet<RenderableRef>(entity)) {
@@ -425,7 +429,7 @@ void SceneViewportLayer::applyMeshRebuild(Entity entity, IRenderer& renderer, co
     } catch (const std::exception& e) {
         AELLO_LOG_WARNING("SceneViewportLayer",
                           "Mesh material '{}' could not be loaded, leaving the previous renderable in place: {}",
-                          *placement.inlineEntity.materialPath, e.what());
+                          mesh.material, e.what());
     }
 }
 

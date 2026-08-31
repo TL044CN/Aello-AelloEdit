@@ -36,7 +36,6 @@ struct VSOutput
     [[vk::location(1)]] float3 normal : TEXCOORD1;
     [[vk::location(2)]] float2 uv : TEXCOORD2;
     [[vk::location(3)]] float3 tangent : TEXCOORD3;
-    [[vk::location(4)]] nointerpolation uint arrayLayer : TEXCOORD4;
     [[vk::location(5)]] float3 color : TEXCOORD5;
 };
 
@@ -60,7 +59,6 @@ VSOutput main(VSInput input)
     output.normal = normalize(mul((float3x3)worldMatrix, input.normal));
     output.uv = input.uv;
     output.tangent = normalize(mul((float3x3)worldMatrix, input.tangent));
-    output.arrayLayer = input.arrayLayer;
     output.color = input.color;
     return output;
 }

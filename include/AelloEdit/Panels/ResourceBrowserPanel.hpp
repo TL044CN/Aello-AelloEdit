@@ -28,12 +28,6 @@
 #include <string>
 #include <vector>
 
-namespace Aello::GUI {
-
-class AssetPreviewLayer;
-
-} // namespace Aello::GUI
-
 namespace Aello {
 
 class IRenderer;
@@ -65,22 +59,6 @@ private:
 
     Aello::GUI::DebugPreviewAtlasHandle mAtlasHandle;
     VkDescriptorSet mAtlasTextureId = VK_NULL_HANDLE; ///< Registered/re-registered lazily, see draw()
-
-    /// @brief What the bottom detail-preview pane is currently showing
-    enum class PreviewKind { None, Material, Texture, Atlas };
-
-    Aello::GUI::AssetPreviewLayer* mPreviewLayer = nullptr; ///< Non-owning - set via setPreviewLayer()
-    PreviewKind mPreviewKind = PreviewKind::None;
-    std::filesystem::path mPreviewPath;
-    VkDescriptorSet mPreviewTextureId = VK_NULL_HANDLE; ///< Stable render target - acquired once, never freed
-
-    /// @brief Point the detail-preview pane at `path`, (re)queuing the offscreen
-    ///        render; no-op if it's already showing that
-    void selectPreview(PreviewKind kind, const std::filesystem::path& path);
-
-    /// @brief Draw the bottom detail-preview pane (a real offscreen render of the
-    ///        selected material/texture, centered)
-    void drawPreviewPane();
 
     std::vector<Row> mMaterialRows;
     std::vector<Row> mTextureRows; ///< Textures and atlases together
@@ -156,18 +134,6 @@ public:
     /// @param renderer Used to build the shared thumbnail atlas
     /// @note resourceManager and renderer must outlive this panel
     ResourceBrowserPanel(ResourceManager& resourceManager, IRenderer& renderer);
-
-    /// @brief Wire the shared offscreen preview layer the detail pane renders into
-    /// @param previewLayer Must outlive this panel
-    void setPreviewLayer(Aello::GUI::AssetPreviewLayer& previewLayer) {
-        mPreviewLayer = &previewLayer;
-    }
-
-    /// @brief Whether the detail-preview pane currently has something selected
-    ///        (so ChromeLayer can gate the preview layer's rendering)
-    bool hasPreviewSelection() const {
-        return mPreviewKind != PreviewKind::None;
-    }
 
     /// @brief Open a project directory: scanDirectory()s it (path->ID registration,
     ///        does not load anything), enables ResourceManager hot-reload, and refresh()es

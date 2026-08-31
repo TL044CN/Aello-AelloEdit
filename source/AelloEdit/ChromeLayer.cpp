@@ -13,6 +13,7 @@
 #include "AelloEdit/ComponentDrawRegistry.hpp"
 #include "AelloEdit/FileDialog.hpp"
 #include "AelloEdit/Panels/MaterialPickerModal.hpp"
+#include "AelloEdit/Panels/MeshPickerModal.hpp"
 #include "AelloEdit/Panels/ShaderPickerModal.hpp"
 #include "AelloEdit/Panels/TexturePickerModal.hpp"
 
@@ -62,10 +63,9 @@ void buildDefaultDockLayout(ImGuiID dockspaceId) {
 namespace Aello::Edit {
 
 ChromeLayer::ChromeLayer(ResourceManager& resourceManager, IRenderer& renderer, SceneViewportLayer& sceneViewport,
-                         Aello::GUI::AssetPreviewLayer& previewLayer,
-                         Aello::GUI::AssetPreviewLayer& browserPreviewLayer, Aello::GUI::ImGuiLayer& imguiLayer)
+                         Aello::GUI::AssetPreviewLayer& previewLayer, Aello::GUI::ImGuiLayer& imguiLayer)
     : mResourceManager(resourceManager), mSceneViewport(sceneViewport), mPreviewLayer(previewLayer),
-      mBrowserPreviewLayer(browserPreviewLayer), mResourceBrowser(resourceManager, renderer), mWorlds(resourceManager) {
+      mResourceBrowser(resourceManager, renderer), mWorlds(resourceManager) {
     registerComponentDraws();
 
     mInspector.setScene(&mSceneViewport);
@@ -80,7 +80,6 @@ ChromeLayer::ChromeLayer(ResourceManager& resourceManager, IRenderer& renderer, 
     });
 
     mMaterialEditor.setup(resourceManager, renderer, previewLayer);
-    mResourceBrowser.setPreviewLayer(browserPreviewLayer);
     mResourceBrowser.setOnMaterialSelected([this](std::shared_ptr<IMaterialAsset> material) {
         mMaterialEditor.select(std::move(material));
         mLeftPanelMode = LeftPanelMode::Material;
@@ -230,12 +229,12 @@ void ChromeLayer::onRender(IRenderer& renderer) {
     FileDialog::draw();
     ShaderPickerModal::draw();
     MaterialPickerModal::draw();
+    MeshPickerModal::draw();
     TexturePickerModal::draw();
     mAtlasEditor.draw();
 
-    // The offscreen previews only render while their panels have something to show.
+    // The material editor's offscreen preview only renders while it has a selection.
     mPreviewLayer.setActive(mLeftPanelMode == LeftPanelMode::Material && mMaterialEditor.hasSelection());
-    mBrowserPreviewLayer.setActive(mResourceBrowser.hasPreviewSelection());
 
     ImGuiID dockspaceId = ImGui::GetID("AelloEditDockspace");
     if (not ImGui::DockBuilderGetNode(dockspaceId)) buildDefaultDockLayout(dockspaceId);

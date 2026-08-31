@@ -12,18 +12,14 @@
 #include "AelloEdit/Panels/ResourceBrowserPanel.hpp"
 
 #include "AelloEdit/FileDialog.hpp"
-#include "AelloEdit/PanelUtil.hpp"
 #include "AelloEdit/Panels/ShaderPickerModal.hpp"
 #include "AelloEdit/ShaderCompiler.hpp"
 #include "AelloEdit/ShaderTemplates.hpp"
-
-#include <Aello_GUI/Debug/AssetPreviewLayer.hpp>
 
 #include <Aello/Core/Logger.hpp>
 #include <Aello/ECS/Transform.hpp>
 #include <Aello/Platform/Vulkan/VulkanTexture.hpp>
 #include <Aello/Renderer/IPipeline.hpp>
-#include <Aello/Renderer/IRenderTarget.hpp>
 #include <Aello/Renderer/IRenderer.hpp>
 #include <Aello/Resource/IAudioAsset.hpp>
 #include <Aello/Resource/IFontAsset.hpp>
@@ -88,6 +84,11 @@ ResourceBrowserPanel::ResourceBrowserPanel(ResourceManager& resourceManager, IRe
 void ResourceBrowserPanel::openProjectDirectory(const std::filesystem::path& dir) {
     mProjectDir = dir;
     mResourceManager.scanDirectory(dir);
+
+    // GPU-native texture cache: PNG/JPEG textures loaded from here on are
+    // transparently transcoded to BC7 .ktx2 under this hidden folder (ignored
+    // by version control) and loaded from there afterwards.
+    mResourceManager.setTextureCacheDirectory(dir / ".aello_cache" / "textures");
 
     // An asset already loaded (via a Load button below) that's then edited on disk -
     // outside AelloEdit, e.g. in an image editor - re-reads on its own from here on
@@ -505,12 +506,9 @@ bool ResourceBrowserPanel::drawRow(Row& row, int& column, int columns,
             }
         }
     } else if (row.kind == IconKind::Material && iconClicked) {
-        selectPreview(PreviewKind::Material, row.path);
         if (mOnMaterialSelected) mOnMaterialSelected(mResourceManager.load<IMaterialAsset>(row.path));
     } else if (row.kind == IconKind::Shader && iconClicked && mOnShaderSelected) {
         mOnShaderSelected(row.path);
-    } else if (row.kind == IconKind::Texture && iconClicked) {
-        selectPreview(lowerExtension(row.path) == ".xml" ? PreviewKind::Atlas : PreviewKind::Texture, row.path);
     }
 
     ImGui::EndGroup();
@@ -666,56 +664,7 @@ void ResourceBrowserPanel::draw() {
         ImGui::EndTabBar();
     }
 
-    drawPreviewPane();
-
     ImGui::End();
-}
-
-void ResourceBrowserPanel::selectPreview(PreviewKind kind, const std::filesystem::path& path) {
-    if (not mPreviewLayer) return;
-    if (kind == mPreviewKind && path == mPreviewPath) return;
-    mPreviewKind = kind;
-    mPreviewPath = path;
-
-    try {
-        if (kind == PreviewKind::Material) {
-            mPreviewLayer->previewMaterial(mRenderer, mResourceManager.load<IMaterialAsset>(path));
-        } else if (kind == PreviewKind::Texture) {
-            auto texture = mResourceManager.load<ITextureAsset>(path);
-            mPreviewLayer->previewTexture(mRenderer, [texture](IPipeline& pipeline) {
-                return texture->instantiate(pipeline, "diffuseTexture", ITexture::Filter::Nearest);
-            });
-        } else if (kind == PreviewKind::Atlas) {
-            auto atlas = mResourceManager.load<ITextureAtlasAsset>(path);
-            mPreviewLayer->previewTexture(mRenderer, [atlas](IPipeline& pipeline) {
-                return atlas->instantiate(pipeline, "diffuseTexture", ITexture::Filter::Nearest);
-            });
-        }
-    } catch (const std::exception& e) {
-        AELLO_LOG_WARNING("ResourceBrowserPanel", "Preview of {} failed: {}", path.string(), e.what());
-        mPreviewKind = PreviewKind::None;
-    }
-}
-
-void ResourceBrowserPanel::drawPreviewPane() {
-    if (not mPreviewLayer || mPreviewKind == PreviewKind::None) return;
-
-    ImGui::Separator();
-    ImGui::TextDisabled("Preview: %s", mPreviewPath.filename().string().c_str());
-
-    const std::shared_ptr<IRenderTarget>& target = mPreviewLayer->getRenderTarget();
-    if (not target) return;
-
-    if (mPreviewTextureId == VK_NULL_HANDLE) {
-        auto& texture = dynamic_cast<VulkanTexture&>(target->getTexture());
-        mPreviewTextureId = ImGui_ImplVulkan_AddTexture(texture.getSampler(), texture.getImageView(),
-                                                        VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
-    }
-    if (mPreviewTextureId != VK_NULL_HANDLE) {
-        constexpr float cePreviewSizePx = 200.0f;
-        centerNextItemHorizontally(cePreviewSizePx);
-        ImGui::Image(reinterpret_cast<ImTextureID>(mPreviewTextureId), ImVec2(cePreviewSizePx, cePreviewSizePx));
-    }
 }
 
 } // namespace Aello::Edit

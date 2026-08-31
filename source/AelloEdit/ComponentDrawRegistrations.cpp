@@ -12,9 +12,11 @@
 #include "AelloEdit/ComponentDrawRegistry.hpp"
 #include "AelloEdit/ComponentInspectorDraw.hpp"
 #include "AelloEdit/Panels/MaterialPickerModal.hpp"
+#include "AelloEdit/Panels/MeshPickerModal.hpp"
 #include "AelloEdit/SceneViewportLayer.hpp"
 
 #include <Aello/Renderer/LightComponents.hpp>
+#include <Aello/Renderer/MeshComponent.hpp>
 #include <Aello/Renderer/SpriteComponent.hpp>
 #include <Aello_Physics/Components/Colliders.hpp>
 #include <Aello_Physics/Components/RigidBody.hpp>
@@ -74,6 +76,45 @@ bool drawSpriteComponent(void* componentPtr) {
     return changed;
 }
 
+// Same picker-fires-earlier-than-draw dance as gSpriteMaterialJustPicked - both
+// the mesh and the material pick route through here.
+bool gMeshFieldJustPicked = false;
+
+// Hand-drawn: both fields reference another asset, so each gets a "Select"
+// button (MeshPickerModal / MaterialPickerModal) instead of a plain text box.
+bool drawMeshComponent(void* componentPtr) {
+    auto& mesh = *static_cast<MeshComponent*>(componentPtr);
+    bool changed = false;
+
+    if (gMeshFieldJustPicked) {
+        gMeshFieldJustPicked = false;
+        changed = true;
+    }
+
+    ImGui::TextUnformatted("Mesh:");
+    ImGui::SameLine();
+    ImGui::TextDisabled("%s", mesh.mesh.empty() ? "(none)" : mesh.mesh.c_str());
+    if (ImGui::SmallButton("Select##MeshMesh")) {
+        MeshPickerModal::request(getComponentDrawProjectDirectory() / "models", mesh.mesh, [&mesh](std::string picked) {
+            mesh.mesh = std::move(picked);
+            gMeshFieldJustPicked = true;
+        });
+    }
+
+    ImGui::TextUnformatted("Material:");
+    ImGui::SameLine();
+    ImGui::TextDisabled("%s", mesh.material.empty() ? "(none)" : mesh.material.c_str());
+    if (ImGui::SmallButton("Select##MeshMaterial")) {
+        MaterialPickerModal::request(getComponentDrawProjectDirectory() / "materials", mesh.material,
+                                     [&mesh](std::string picked) {
+                                         mesh.material = std::move(picked);
+                                         gMeshFieldJustPicked = true;
+                                     });
+    }
+
+    return changed;
+}
+
 void markSceneOnly(SceneViewportLayer& scene, Entity /*entity*/) {
     scene.markSceneDirty();
 }
@@ -91,6 +132,11 @@ void onSpriteChanged(SceneViewportLayer& scene, Entity entity) {
     scene.queueRenderableRebuild(entity);
 }
 
+void onMeshChanged(SceneViewportLayer& scene, Entity entity) {
+    scene.markSceneDirty();
+    scene.queueRenderableRebuild(entity);
+}
+
 template<Reflected T> void registerDraw(std::string label, void (*onChanged)(SceneViewportLayer&, Entity)) {
     ComponentDrawRegistry::instance().add(
         ComponentDrawEntry{std::type_index(typeid(T)), std::move(label), &drawErased<T>, onChanged});
@@ -104,6 +150,8 @@ void registerComponentDraws() {
     registerDraw<SpotLightComponent>("Spot Light", &markLightsAndScene);
     ComponentDrawRegistry::instance().add(
         ComponentDrawEntry{std::type_index(typeid(SpriteComponent)), "Sprite", &drawSpriteComponent, &onSpriteChanged});
+    ComponentDrawRegistry::instance().add(
+        ComponentDrawEntry{std::type_index(typeid(MeshComponent)), "Mesh", &drawMeshComponent, &onMeshChanged});
     registerDraw<Aello::Physics::RigidBody>("Rigid Body", &markSceneOnly);
     registerDraw<Aello::Physics::SphereCollider>("Sphere Collider", &markSceneOnly);
     registerDraw<Aello::Physics::AABBCollider>("AABB Collider", &markSceneOnly);

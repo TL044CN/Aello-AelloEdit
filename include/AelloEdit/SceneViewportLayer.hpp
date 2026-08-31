@@ -37,6 +37,7 @@ class OrbitCameraController;
 class IRenderTarget;
 class IPipeline;
 struct SpriteComponent;
+struct MeshComponent;
 
 } // namespace Aello
 
@@ -119,12 +120,12 @@ private:
 
     /// @brief The actual renderable-rebuild logic, run once it's safe to - see
     ///        queueRenderableRebuild(). Dispatches to whichever of the two
-    ///        applies to `entity` (a live SpriteComponent, or an inline
-    ///        placement's meshPath/materialPath) - a no-op for neither
-    ///        (e.g. a prefab-sourced entity, not supported yet).
+    ///        renderable components `entity` carries (SpriteComponent or
+    ///        MeshComponent) - a no-op for neither (e.g. a prefab-sourced
+    ///        entity, not supported yet).
     void applyRenderableRebuild(Entity entity, IRenderer& renderer);
     void applySpriteRebuild(Entity entity, IRenderer& renderer, SpriteComponent& sprite);
-    void applyMeshRebuild(Entity entity, IRenderer& renderer, const WorldEntityPlacement& placement);
+    void applyMeshRebuild(Entity entity, IRenderer& renderer, MeshComponent& mesh);
 
     /// @brief Whether `candidate` (a materialPath string as stored in
     ///        EntityData/SpriteComponent, possibly relative) refers to the same

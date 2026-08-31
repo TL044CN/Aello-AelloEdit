@@ -45,10 +45,6 @@ void MyApp::onInit() {
     auto& materialPreviewRef = *materialPreview;
     pushLayer(std::move(materialPreview), Aello::LayerPurpose::Game);
 
-    auto browserPreview = std::make_unique<Aello::GUI::AssetPreviewLayer>(256, 256, *mResourceManager);
-    auto& browserPreviewRef = *browserPreview;
-    pushLayer(std::move(browserPreview), Aello::LayerPurpose::Game);
-
     // Constructed (not pushed) here, ahead of ChromeLayer, purely so ChromeLayer
     // can hold a live reference for its own viewport gizmo labels - it must
     // still be *pushed* last (see ImGuiLayer's own doc comment on why), which
@@ -58,7 +54,7 @@ void MyApp::onInit() {
     auto& imguiLayerRef = *imguiLayer;
 
     pushLayer(std::make_unique<Aello::Edit::ChromeLayer>(*mResourceManager, renderer, sceneViewportRef,
-                                                         materialPreviewRef, browserPreviewRef, imguiLayerRef),
+                                                         materialPreviewRef, imguiLayerRef),
               Aello::LayerPurpose::Overlay);
     pushLayer(std::move(imguiLayer), Aello::LayerPurpose::Overlay);
 }

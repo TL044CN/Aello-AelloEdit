@@ -68,6 +68,28 @@ inline glm::quat eulerDegreesToQuat(const glm::vec3& degrees) {
 
 } // namespace Detail
 
+/// @brief A row of "X" "Y" "Z" labels aligned over the three sub-columns of the
+///        DragFloat3 widgets drawComponentInspector() draws for a vec3 field -
+///        call once directly above a block of vec3 fields (e.g. Transform's
+///        position/rotation/scale) so it's clear which column is which axis
+inline void drawVec3AxisHeader() {
+    const ImGuiStyle& style = ImGui::GetStyle();
+    float fullWidth = ImGui::CalcItemWidth();
+    float innerSpacing = style.ItemInnerSpacing.x;
+    float partWidth = std::max(1.0f, (fullWidth - innerSpacing * 2.0f) / 3.0f);
+    float baseX = ImGui::GetCursorPosX();
+
+    ImGui::PushStyleColor(ImGuiCol_Text, style.Colors[ImGuiCol_TextDisabled]);
+    for (int axis = 0; axis < 3; ++axis) {
+        const char* label = axis == 0 ? "X" : axis == 1 ? "Y" : "Z";
+        float columnCenterX = baseX + axis * (partWidth + innerSpacing) + partWidth * 0.5f;
+        if (axis > 0) ImGui::SameLine();
+        ImGui::SetCursorPosX(columnCenterX - ImGui::CalcTextSize(label).x * 0.5f);
+        ImGui::TextUnformatted(label);
+    }
+    ImGui::PopStyleColor();
+}
+
 template<typename FieldT> bool drawField(const char* name, FieldT& value);
 
 template<> inline bool drawField<float>(const char* name, float& value) {
