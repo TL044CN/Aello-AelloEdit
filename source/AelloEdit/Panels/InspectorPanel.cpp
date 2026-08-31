@@ -15,7 +15,7 @@
 #include "AelloEdit/ComponentInspectorDraw.hpp"
 #include "AelloEdit/SceneViewportLayer.hpp"
 
-#include <Aello/ECS/ComponentRegistry.hpp>
+#include <Aello/Serialization/ComponentRegistry.hpp>
 #include <Aello/ECS/Transform.hpp>
 #include <Aello/Renderer/RenderableRef.hpp>
 

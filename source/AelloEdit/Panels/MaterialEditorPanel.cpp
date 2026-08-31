@@ -300,7 +300,7 @@ void MaterialEditorPanel::drawContent() {
     static const char* cFrontFaceNames[] = {"Clockwise", "CounterClockwise"};
     int frontFaceIndex = static_cast<int>(mEditData.frontFace);
     if (ImGui::Combo("Front Face", &frontFaceIndex, cFrontFaceNames, 2)) {
-        mEditData.frontFace = static_cast<MeshDirection>(frontFaceIndex);
+        mEditData.frontFace = static_cast<WindingOrder>(frontFaceIndex);
         changed = true;
     }
 

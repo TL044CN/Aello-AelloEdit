@@ -70,7 +70,7 @@ void SceneViewportLayer::onAttach(IRenderer& renderer) {
     PipelineDesc gizmoPipelineDesc = PipelineDesc{}
                                          .withShader(gizmoVertexShader)
                                          .withShader(gizmoFragmentShader)
-                                         .withFrontFace(MeshDirection::CounterClockwise)
+                                         .withFrontFace(WindingOrder::CounterClockwise)
                                          .withCullMode(CullMode::Back)
                                          .withDepthTest(false)
                                          .withDepthWrite(false);
