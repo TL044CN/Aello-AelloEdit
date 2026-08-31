@@ -20,7 +20,9 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <cstring>
+#include <span>
 #include <string>
 #include <type_traits>
 
@@ -104,6 +106,14 @@ template<> inline bool drawField<glm::vec3>(const char* name, glm::vec3& value) 
     return ImGui::DragFloat3(name, &value.x, 0.01f);
 }
 
+template<> inline bool drawField<glm::vec4>(const char* name, glm::vec4& value) {
+    return ImGui::DragFloat4(name, &value.x, 0.01f);
+}
+
+template<> inline bool drawField<int>(const char* name, int& value) {
+    return ImGui::DragInt(name, &value);
+}
+
 template<> inline bool drawField<bool>(const char* name, bool& value) {
     return ImGui::Checkbox(name, &value);
 }
@@ -136,6 +146,54 @@ template<Reflected T> bool drawComponentInspector(T& component) {
         if (drawField<FieldT>(label.c_str(), field.get(component))) changed = true;
         ImGui::PopID();
     });
+    return changed;
+}
+
+/// @brief drawComponentInspector() for a component known only through its
+///        type-erased ErasedField list (see ComponentRegistryEntry::fields) -
+///        the generic path for every component AelloEdit doesn't hand-draw
+/// @param component Pointer to the live component instance
+/// @param fields The component's reflected fields
+/// @return True if any field was edited this frame
+inline bool drawErasedFields(void* component, std::span<const Aello::ErasedField> fields) {
+    auto* base = static_cast<std::byte*>(component);
+    bool changed = false;
+    for (const Aello::ErasedField& field : fields) {
+        std::string label(field.name);
+        void* value = base + field.offset;
+        ImGui::PushID(label.c_str());
+        using Kind = Aello::ErasedField::Kind;
+        switch (field.kind) {
+        case Kind::Float:
+            changed |= drawField<float>(label.c_str(), *static_cast<float*>(value));
+            break;
+        case Kind::Int:
+            changed |= drawField<int>(label.c_str(), *static_cast<int*>(value));
+            break;
+        case Kind::Bool:
+            changed |= drawField<bool>(label.c_str(), *static_cast<bool*>(value));
+            break;
+        case Kind::Vec2:
+            changed |= drawField<glm::vec2>(label.c_str(), *static_cast<glm::vec2*>(value));
+            break;
+        case Kind::Vec3:
+            changed |= drawField<glm::vec3>(label.c_str(), *static_cast<glm::vec3*>(value));
+            break;
+        case Kind::Vec4:
+            changed |= drawField<glm::vec4>(label.c_str(), *static_cast<glm::vec4*>(value));
+            break;
+        case Kind::Quat:
+            changed |= drawField<glm::quat>(label.c_str(), *static_cast<glm::quat*>(value));
+            break;
+        case Kind::String:
+            changed |= drawField<std::string>(label.c_str(), *static_cast<std::string*>(value));
+            break;
+        case Kind::Unknown:
+            ImGui::TextDisabled("%s (unsupported type)", label.c_str());
+            break;
+        }
+        ImGui::PopID();
+    }
     return changed;
 }
 

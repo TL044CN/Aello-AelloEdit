@@ -97,14 +97,23 @@ void InspectorPanel::drawContent() {
             void* component = entry.tryGetLiveErased(registry, entity);
             if (not component) continue;
 
-            const ComponentDrawEntry* drawEntry = ComponentDrawRegistry::instance().find(entry.type);
-            if (not drawEntry) continue; // registered for data ops but no AelloEdit draw hookup yet
+            // A component gets a hand-drawn override only if it needs more than
+            // the generic reflected-field editor (Mesh/Sprite asset pickers) -
+            // everything else, including any newly-added component, draws from
+            // ComponentRegistryEntry::fields with no AelloEdit change.
+            const ComponentDrawEntry* custom = ComponentDrawRegistry::instance().find(entry.type);
 
-            ImGui::PushID(drawEntry->label.c_str());
-            if (ImGui::CollapsingHeader(drawEntry->label.c_str(), ImGuiTreeNodeFlags_DefaultOpen)) {
-                if (drawEntry->draw(component)) {
+            ImGui::PushID(entry.displayLabel.c_str());
+            if (ImGui::CollapsingHeader(entry.displayLabel.c_str(), ImGuiTreeNodeFlags_DefaultOpen)) {
+                bool changed = custom ? custom->draw(component) : drawErasedFields(component, entry.fields);
+                if (changed) {
                     entry.syncLiveToData(registry, entity, placement->inlineEntity);
-                    drawEntry->onChanged(*mScene, entity);
+                    if (custom) {
+                        custom->onChanged(*mScene, entity);
+                    } else {
+                        mScene->markSceneDirty();
+                        if (entry.affectsLighting) mScene->markLightsDirty();
+                    }
                 }
                 if (ImGui::SmallButton("Remove")) {
                     entry.removeFrom(registry, entity, placement->inlineEntity);
@@ -120,9 +129,7 @@ void InspectorPanel::drawContent() {
         if (ImGui::BeginPopup("AddComponentPopup")) {
             for (const ComponentRegistryEntry& entry : ComponentRegistry::instance().all()) {
                 if (entry.hasLive(registry, entity)) continue; // already present
-                const ComponentDrawEntry* drawEntry = ComponentDrawRegistry::instance().find(entry.type);
-                if (not drawEntry) continue;
-                if (ImGui::MenuItem(drawEntry->label.c_str())) {
+                if (ImGui::MenuItem(entry.displayLabel.c_str())) {
                     entry.emplaceDefaultInto(registry, entity, placement->inlineEntity);
                     mScene->markLightsDirty();
                     mScene->markSceneDirty();

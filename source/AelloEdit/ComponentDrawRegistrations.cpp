@@ -1,10 +1,10 @@
 /**
  * @file ComponentDrawRegistrations.cpp
  * @author Shodan
- * @brief Registers every known component type's ImGui draw entry into
- *        ComponentDrawRegistry - see registerComponentDraws()
- * @version 0.1
- * @date 2026-08-30
+ * @brief Registers the few components whose Inspector draw needs more than the
+ *        generic reflected-field editor - see registerComponentDraws()
+ * @version 0.2
+ * @date 2026-09-01
  *
  * @copyright Copyright (c) 2026
  *
@@ -15,11 +15,8 @@
 #include "AelloEdit/Panels/MeshPickerModal.hpp"
 #include "AelloEdit/SceneViewportLayer.hpp"
 
-#include <Aello/Renderer/LightComponents.hpp>
 #include <Aello/Renderer/MeshComponent.hpp>
 #include <Aello/Renderer/SpriteComponent.hpp>
-#include <Aello_Physics/Components/Colliders.hpp>
-#include <Aello_Physics/Components/RigidBody.hpp>
 
 #include <imgui.h>
 
@@ -30,10 +27,6 @@ namespace Aello::Edit {
 
 namespace {
 
-template<Reflected T> bool drawErased(void* component) {
-    return drawComponentInspector(*static_cast<T*>(component));
-}
-
 // Set by the material picker's callback, which fires from MaterialPickerModal::draw()
 // - called earlier in the frame than drawSpriteComponent() itself (see
 // ChromeLayer::onRender()) - so drawSpriteComponent() can't detect the pick
@@ -43,7 +36,7 @@ template<Reflected T> bool drawErased(void* component) {
 // active at a time).
 bool gSpriteMaterialJustPicked = false;
 
-// Hand-drawn instead of going through drawComponentInspector(): materialPath
+// Hand-drawn instead of going through drawErasedFields(): materialPath
 // references another asset, so it gets a "Select" button (MaterialPickerModal)
 // instead of a plain drawField<std::string> text box - see that modal's own
 // doc comment on why a raw path/asset ID typed in by hand is still accepted.
@@ -115,48 +108,22 @@ bool drawMeshComponent(void* componentPtr) {
     return changed;
 }
 
-void markSceneOnly(SceneViewportLayer& scene, Entity /*entity*/) {
-    scene.markSceneDirty();
-}
-
-void markLightsAndScene(SceneViewportLayer& scene, Entity /*entity*/) {
-    scene.markLightsDirty();
-    scene.markSceneDirty();
-}
-
-// Also rebuilds the entity's live RenderableRef, so a newly-picked material
+// Also rebuilds the entity's live RenderableRef, so a newly-picked mesh/material
 // actually shows up in the viewport (not just in the saved file) - see
-// SceneViewportLayer::queueRenderableRebuild()'s own doc comment.
-void onSpriteChanged(SceneViewportLayer& scene, Entity entity) {
+// SceneViewportLayer::queueRenderableRebuild()'s own doc comment. The generic
+// path (non-override components) only marks the scene dirty.
+void onRenderableChanged(SceneViewportLayer& scene, Entity entity) {
     scene.markSceneDirty();
     scene.queueRenderableRebuild(entity);
-}
-
-void onMeshChanged(SceneViewportLayer& scene, Entity entity) {
-    scene.markSceneDirty();
-    scene.queueRenderableRebuild(entity);
-}
-
-template<Reflected T> void registerDraw(std::string label, void (*onChanged)(SceneViewportLayer&, Entity)) {
-    ComponentDrawRegistry::instance().add(
-        ComponentDrawEntry{std::type_index(typeid(T)), std::move(label), &drawErased<T>, onChanged});
 }
 
 } // namespace
 
 void registerComponentDraws() {
-    registerDraw<DirectionalLightComponent>("Directional Light", &markLightsAndScene);
-    registerDraw<PointLightComponent>("Point Light", &markLightsAndScene);
-    registerDraw<SpotLightComponent>("Spot Light", &markLightsAndScene);
     ComponentDrawRegistry::instance().add(
-        ComponentDrawEntry{std::type_index(typeid(SpriteComponent)), "Sprite", &drawSpriteComponent, &onSpriteChanged});
+        ComponentDrawEntry{std::type_index(typeid(SpriteComponent)), &drawSpriteComponent, &onRenderableChanged});
     ComponentDrawRegistry::instance().add(
-        ComponentDrawEntry{std::type_index(typeid(MeshComponent)), "Mesh", &drawMeshComponent, &onMeshChanged});
-    registerDraw<Aello::Physics::RigidBody>("Rigid Body", &markSceneOnly);
-    registerDraw<Aello::Physics::SphereCollider>("Sphere Collider", &markSceneOnly);
-    registerDraw<Aello::Physics::AABBCollider>("AABB Collider", &markSceneOnly);
-    registerDraw<Aello::Physics::OBBCollider>("OBB Collider", &markSceneOnly);
-    registerDraw<Aello::Physics::PlaneCollider>("Plane Collider", &markSceneOnly);
+        ComponentDrawEntry{std::type_index(typeid(MeshComponent)), &drawMeshComponent, &onRenderableChanged});
 }
 
 } // namespace Aello::Edit

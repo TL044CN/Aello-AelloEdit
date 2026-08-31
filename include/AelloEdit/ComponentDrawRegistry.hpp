@@ -21,12 +21,14 @@ namespace Aello::Edit {
 
 class SceneViewportLayer;
 
-/// @brief ImGui drawing operations for a registered component type,
-///        kept separate so AelloEngine never depends on ImGui. Keyed by
-///        std::type_index to match ComponentRegistry entries for safe casting.
+/// @brief A custom ImGui draw override for one component type whose generic
+///        reflected-field editor isn't enough (e.g. a field that references
+///        another asset and wants a "Select" picker button)
+/// @details Kept separate from Aello::ComponentRegistry so AelloEngine never
+///          depends on ImGui. Keyed by std::type_index. A component with no
+///          entry here is drawn generically from ComponentRegistryEntry::fields.
 struct ComponentDrawEntry {
     std::type_index type;
-    std::string label;             ///< CollapsingHeader text, e.g. "Point Light"
     bool (*draw)(void* component); ///< Returns true if a field changed this frame
     /// @brief Called after draw() returns true, with the edited entity
     void (*onChanged)(SceneViewportLayer&, Entity);
