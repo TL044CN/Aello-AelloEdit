@@ -81,7 +81,7 @@ void ShaderEditorPanel::compile(IRenderer& renderer) {
     mCompileOk = result.success;
     mCompileLog = result.log;
 
-    if (result.success) renderer.invalidateShader(mCompiledOutputPath);
+    if (result.success) renderer.invalidateShader(AssetId{mCompiledOutputPath});
 }
 
 void ShaderEditorPanel::drawContent(IRenderer& renderer) {

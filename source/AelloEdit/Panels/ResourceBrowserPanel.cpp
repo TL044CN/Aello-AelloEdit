@@ -340,8 +340,8 @@ void ResourceBrowserPanel::drawNewMaterialModal() {
                     }
 
                     MaterialData defaultData;
-                    defaultData.vertexShaderPath = (std::filesystem::path("shaders") / vertSpv.filename()).string();
-                    defaultData.fragmentShaderPath = (std::filesystem::path("shaders") / fragSpv.filename()).string();
+                    defaultData.vertexShader = (std::filesystem::path("shaders") / vertSpv.filename()).string();
+                    defaultData.fragmentShader = (std::filesystem::path("shaders") / fragSpv.filename()).string();
                     IMaterialAsset::writeNewFile(path, defaultData);
                     mResourceManager.load<IMaterialAsset>(path);
                     refresh();

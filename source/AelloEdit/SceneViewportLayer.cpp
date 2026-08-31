@@ -51,8 +51,8 @@ void SceneViewportLayer::onAttach(IRenderer& renderer) {
     mOrbitController = controller.get();
     setCameraController(std::move(controller));
 
-    auto gridVertexShader = renderer.loadShader(IShader::Stage::Vertex, "shaders/grid_vert.spv");
-    auto gridFragmentShader = renderer.loadShader(IShader::Stage::Fragment, "shaders/grid_frag.spv");
+    auto gridVertexShader = renderer.loadShader(IShader::Stage::Vertex, AssetId{"shader.grid_vert"});
+    auto gridFragmentShader = renderer.loadShader(IShader::Stage::Fragment, AssetId{"shader.grid_frag"});
     PipelineDesc gridPipelineDesc = PipelineDesc{}
                                         .withShader(gridVertexShader)
                                         .withShader(gridFragmentShader)
@@ -65,8 +65,8 @@ void SceneViewportLayer::onAttach(IRenderer& renderer) {
     mGrid = std::make_unique<RGrid>(mGridPipeline->getDescriptor(), ceGridSizeUnits);
     mGrid->onInit(renderer);
 
-    auto gizmoVertexShader = renderer.loadShader(IShader::Stage::Vertex, "shaders/gizmo_vert.spv");
-    auto gizmoFragmentShader = renderer.loadShader(IShader::Stage::Fragment, "shaders/gizmo_frag.spv");
+    auto gizmoVertexShader = renderer.loadShader(IShader::Stage::Vertex, AssetId{"shader.gizmo_vert"});
+    auto gizmoFragmentShader = renderer.loadShader(IShader::Stage::Fragment, AssetId{"shader.gizmo_frag"});
     PipelineDesc gizmoPipelineDesc = PipelineDesc{}
                                          .withShader(gizmoVertexShader)
                                          .withShader(gizmoFragmentShader)

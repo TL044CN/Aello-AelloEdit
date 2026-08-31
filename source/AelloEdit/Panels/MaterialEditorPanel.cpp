@@ -53,8 +53,8 @@ void MaterialEditorPanel::select(std::shared_ptr<IMaterialAsset> material) {
 
     mEditData = *mSelected->getData();
     mDirty = false;
-    copyToBuffer(mVertexShaderBuf, mEditData.vertexShaderPath);
-    copyToBuffer(mFragmentShaderBuf, mEditData.fragmentShaderPath);
+    copyToBuffer(mVertexShaderBuf, mEditData.vertexShader);
+    copyToBuffer(mFragmentShaderBuf, mEditData.fragmentShader);
     refreshTextureSlots();
     requestPreview();
 }
@@ -75,7 +75,7 @@ void MaterialEditorPanel::refreshTextureSlots() {
 
     auto collect = [this](const std::string& shaderPath, IShader::Stage stage) {
         try {
-            auto asset = mResourceManager->load<IShaderAsset>(AssetId{std::filesystem::path(shaderPath)}, stage);
+            auto asset = mResourceManager->load<IShaderAsset>(AssetId::fromString(shaderPath), stage);
             for (const TextureBinding& binding : asset->instantiate(*mRenderer)->getTextureBindings()) {
                 if (binding.set != 1) continue;
                 bool known = std::any_of(mTextureSlots.begin(), mTextureSlots.end(), [&](const auto& slot) {
@@ -88,8 +88,8 @@ void MaterialEditorPanel::refreshTextureSlots() {
                               e.what());
         }
     };
-    collect(mEditData.vertexShaderPath, IShader::Stage::Vertex);
-    collect(mEditData.fragmentShaderPath, IShader::Stage::Fragment);
+    collect(mEditData.vertexShader, IShader::Stage::Vertex);
+    collect(mEditData.fragmentShader, IShader::Stage::Fragment);
 }
 
 void MaterialEditorPanel::requestPreview() {
@@ -324,8 +324,8 @@ void MaterialEditorPanel::drawContent() {
     ImGui::Separator();
     ImGui::BeginDisabled(not mDirty);
     if (ImGui::Button("Save")) {
-        mEditData.vertexShaderPath = mVertexShaderBuf.data();
-        mEditData.fragmentShaderPath = mFragmentShaderBuf.data();
+        mEditData.vertexShader = mVertexShaderBuf.data();
+        mEditData.fragmentShader = mFragmentShaderBuf.data();
         try {
             mSelected->save(mEditData);
             mDirty = false;

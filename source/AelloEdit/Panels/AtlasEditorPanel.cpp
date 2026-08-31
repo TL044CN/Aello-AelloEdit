@@ -76,8 +76,8 @@ void AtlasEditorPanel::ensurePreviewPipeline() {
     // passed to ITextureAsset::instantiate() as the vehicle for its GPU
     // upload, so its vertex shader's own per-frame camera cbuffer is never
     // touched and doesn't matter here.
-    auto vertexShader = mRenderer->loadShader(IShader::Stage::Vertex, "shaders/aello_gui_world_quad_vert.spv");
-    auto fragmentShader = mRenderer->loadShader(IShader::Stage::Fragment, "shaders/aello_gui_world_quad_frag.spv");
+    auto vertexShader = mRenderer->loadShader(IShader::Stage::Vertex, AssetId{"shader.aello_gui_world_quad_vert"});
+    auto fragmentShader = mRenderer->loadShader(IShader::Stage::Fragment, AssetId{"shader.aello_gui_world_quad_frag"});
     PipelineDesc desc = PipelineDesc{}.withShader(vertexShader).withShader(fragmentShader);
     mPreviewPipeline = mRenderer->createPipeline(desc);
 }
