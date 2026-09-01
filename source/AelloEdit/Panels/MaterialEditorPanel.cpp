@@ -151,6 +151,7 @@ bool MaterialEditorPanel::drawTextureSection() {
                                                     mEditData.textureRefsById.erase(slot);
                                             }
                                             mDirty = true;
+                                            mLivePreviewPending = true;
                                         });
         }
         ImGui::SameLine();
@@ -320,6 +321,18 @@ void MaterialEditorPanel::drawContent() {
     if (drawTextureSection()) changed = true;
 
     if (changed) mDirty = true;
+
+    // Live preview: adopt the unsaved edits into the material in memory (not on
+    // disk - see IMaterialAsset::updateData()) and rebuild the preview, so a
+    // freshly-picked texture / tweaked scalar shows immediately instead of only
+    // after Save.
+    if ((changed || mLivePreviewPending) && mSelected) {
+        mLivePreviewPending = false;
+        mEditData.vertexShader = mVertexShaderBuf.data();
+        mEditData.fragmentShader = mFragmentShaderBuf.data();
+        mSelected->updateData(mEditData);
+        requestPreview();
+    }
 
     ImGui::Separator();
     ImGui::BeginDisabled(not mDirty);

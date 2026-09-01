@@ -42,9 +42,10 @@ namespace Aello::Edit {
 ///        to name it, or select a contiguous run of cells on one row to name
 ///        as a timed animation Line - then save it as a real, schema-valid
 ///        atlas manifest via ITextureAtlasAsset::writeNewFile().
-/// @details Scoped to *creating* a new atlas, not re-opening an existing one
-///          for further edits (see ITextureAtlasAsset::AtlasManifestSpec's own
-///          doc comment) - open() always starts from a blank working grid.
+/// @details open() starts a new atlas from a blank grid; openExisting() reopens
+///          a previously-saved manifest for further edits, as long as it's
+///          within the single-image contiguous-grid shape
+///          ITextureAtlasAsset::readManifestSpec() can round-trip.
 ///          Modeled as its own large ImGui::BeginPopupModal rather than a
 ///          shared-Inspector-column panel like MaterialEditorPanel/
 ///          ShaderEditorPanel - a grid-overlay editor needs real canvas space
@@ -103,6 +104,11 @@ private:
 
     std::array<char, 128> mSaveNameBuf{};
 
+    /// @brief Set by openExisting() - the manifest path Save writes back to,
+    ///        in place, instead of minting a new file from mSaveNameBuf. Empty
+    ///        for a brand-new atlas from open().
+    std::filesystem::path mEditPath;
+
     /// @brief Fired right after a successful Save, so ResourceBrowserPanel can
     ///        refresh() - see setOnSaved()
     std::function<void()> mOnSaved;
@@ -138,6 +144,15 @@ public:
     /// @param texturePath An already-imported (or freshly-imported) texture's
     ///                    own absolute path
     void open(const std::filesystem::path& texturePath);
+
+    /// @brief Reopen an already-saved atlas manifest for editing - populates the
+    ///        grid size, tiles and lines from it, and Save writes back to the
+    ///        same file
+    /// @param atlasXmlPath The atlas manifest .xml to reopen
+    /// @note A no-op (logs a warning) if the manifest is outside the shape
+    ///       ITextureAtlasAsset::readManifestSpec() can represent, or its source
+    ///       image can't be loaded
+    void openExisting(const std::filesystem::path& atlasXmlPath);
 
     /// @brief Set the callback fired right after a successful Save
     void setOnSaved(std::function<void()> callback) {

@@ -61,7 +61,8 @@ private:
     VkDescriptorSet mAtlasTextureId = VK_NULL_HANDLE; ///< Registered/re-registered lazily, see draw()
 
     std::vector<Row> mMaterialRows;
-    std::vector<Row> mTextureRows; ///< Textures and atlases together
+    std::vector<Row> mTextureRows; ///< Plain image textures only (atlases -> mAtlasRows)
+    std::vector<Row> mAtlasRows;   ///< Atlas manifests, their own tab
     std::vector<Row> mMeshRows;
     std::vector<Row> mEntityRows;
     std::vector<Row> mFontRows;
@@ -86,6 +87,10 @@ private:
     ///        is clicked - see setOnNewAtlasRequested()
     std::function<void(std::filesystem::path)> mOnNewAtlasRequested;
 
+    /// @brief Fired when an Atlas row's "Edit" is clicked - see
+    ///        setOnEditAtlasRequested()
+    std::function<void(std::filesystem::path)> mOnEditAtlasRequested;
+
     /// @brief Draw the "+ New Atlas" button - imports a texture (same
     ///        picker+copy-into-project flow as drawImportButton()) then fires
     ///        mOnNewAtlasRequested with the imported copy's own path
@@ -94,6 +99,12 @@ private:
     /// @brief Draw the "New Material" button + its name-entry popup, and create the
     ///        file/load it on confirm
     void drawNewMaterialModal();
+
+    /// @brief Draw the "+ Import .mtl" button - picks a Wavefront .mtl, converts
+    ///        its first material into an Aello <Material> XML in this project's
+    ///        materials/ dir (copying any referenced textures into textures/),
+    ///        and loads it
+    void drawImportMtlButton();
 
     /// @brief Draw the "+ New Entity" button - prompts for a name (via
     ///        FileDialog::requestPromptText) and creates a blank prefab (a
@@ -120,6 +131,12 @@ private:
     /// @brief Rebuild every row and pack a fresh shared atlas from whatever's
     ///        currently loaded, plus a directory walk for what isn't
     void rebuildRows();
+
+    /// @brief (Re-)register friendly `<kind>.<stem>` catalog ids for every
+    ///        conventional project subdir (see ProjectLayout). Idempotent - call
+    ///        after any create/import/rename/delete so new ids resolve without a
+    ///        restart.
+    void registerAssetIds();
 
     void drawTab(const char* title, std::vector<Row>& rows,
                  const std::function<void(const std::filesystem::path&)>& load,
@@ -172,6 +189,12 @@ public:
     /// @param callback Takes the source texture's own path
     void setOnNewAtlasRequested(std::function<void(std::filesystem::path)> callback) {
         mOnNewAtlasRequested = std::move(callback);
+    }
+
+    /// @brief Set the callback fired when an Atlas row's "Edit" is clicked
+    /// @param callback Takes the atlas manifest's own .xml path
+    void setOnEditAtlasRequested(std::function<void(std::filesystem::path)> callback) {
+        mOnEditAtlasRequested = std::move(callback);
     }
 
     /// @brief Call from ChromeLayer::onAssetReloaded() (Application dispatches

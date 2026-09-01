@@ -53,6 +53,11 @@ private:
     MaterialData mEditData;
     bool mDirty = false;
 
+    /// @brief Set when an edit lands from an async modal callback (the texture
+    ///        picker) rather than an inline widget - draw() pushes a fresh live
+    ///        preview next frame. See draw()'s own live-preview block.
+    bool mLivePreviewPending = false;
+
     std::array<char, 256> mVertexShaderBuf{};
     std::array<char, 256> mFragmentShaderBuf{};
 

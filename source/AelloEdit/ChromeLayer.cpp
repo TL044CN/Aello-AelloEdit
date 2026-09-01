@@ -12,6 +12,7 @@
 
 #include "AelloEdit/ComponentDrawRegistry.hpp"
 #include "AelloEdit/FileDialog.hpp"
+#include "AelloEdit/ProjectLayout.hpp"
 #include "AelloEdit/Panels/MaterialPickerModal.hpp"
 #include "AelloEdit/Panels/MeshPickerModal.hpp"
 #include "AelloEdit/Panels/ShaderPickerModal.hpp"
@@ -110,6 +111,9 @@ ChromeLayer::ChromeLayer(ResourceManager& resourceManager, IRenderer& renderer, 
     mResourceBrowser.setOnNewAtlasRequested([this](std::filesystem::path path) {
         mAtlasEditor.open(path);
     });
+    mResourceBrowser.setOnEditAtlasRequested([this](std::filesystem::path path) {
+        mAtlasEditor.openExisting(path);
+    });
 }
 
 bool ChromeLayer::onAssetReloaded(const AssetReloadedEvent& /*event*/) {
@@ -201,8 +205,7 @@ void ChromeLayer::openProject(const std::filesystem::path& dir) {
 }
 
 void ChromeLayer::createProjectScaffold(const std::filesystem::path& dir) {
-    for (const char* sub :
-         {"materials", "textures", "atlases", "models", "entities", "fonts", "audio", "worlds", "shaders"}) {
+    for (std::string_view sub : ProjectLayout::ceScaffoldDirs) {
         std::filesystem::create_directories(dir / sub);
     }
 }
@@ -269,12 +272,13 @@ void ChromeLayer::onUpdate(float /*deltaTime*/, IRenderer& renderer) {
     if (mPendingPrefabPlacement) {
         std::filesystem::path path = std::move(*mPendingPrefabPlacement);
         mPendingPrefabPlacement.reset();
+        std::string prefabRef = ProjectLayout::friendlyAssetId(path, mResourceBrowser.getProjectDirectory());
         try {
-            Entity entity = mSceneViewport.placePrefab(path, renderer);
+            Entity entity = mSceneViewport.placePrefab(prefabRef, renderer);
             mSceneViewport.select(entity);
             mLeftPanelMode = LeftPanelMode::Entity;
         } catch (const std::exception& e) {
-            AELLO_LOG_WARNING("ChromeLayer", "Failed to place prefab {}: {}", path.string(), e.what());
+            AELLO_LOG_WARNING("ChromeLayer", "Failed to place prefab {}: {}", prefabRef, e.what());
         }
     }
 }

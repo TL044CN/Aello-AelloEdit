@@ -12,6 +12,7 @@
 #include "AelloEdit/Panels/ResourceBrowserPanel.hpp"
 
 #include "AelloEdit/FileDialog.hpp"
+#include "AelloEdit/ProjectLayout.hpp"
 #include "AelloEdit/Panels/ShaderPickerModal.hpp"
 #include "AelloEdit/ShaderCompiler.hpp"
 #include "AelloEdit/ShaderTemplates.hpp"
@@ -106,7 +107,20 @@ void ResourceBrowserPanel::refresh() {
     rebuildRows();
 }
 
+void ResourceBrowserPanel::registerAssetIds() {
+    if (mProjectDir.empty()) return;
+    for (const ProjectLayout::AssetDir& dir : ProjectLayout::ceAssetDirs) {
+        mResourceManager.registerAssetDirectory(mProjectDir / dir.subdir, std::string(dir.idPrefix),
+                                                ProjectLayout::splitExtensions(dir.extensions));
+    }
+}
+
 void ResourceBrowserPanel::rebuildRows() {
+    // Keep friendly ids in sync with disk on every refresh (cheap - a few small
+    // directory walks - and refresh() only fires on real disk changes or user
+    // actions, not per frame).
+    registerAssetIds();
+
     struct Pending {
         std::string atlasKey;
         Row row;
@@ -129,7 +143,7 @@ void ResourceBrowserPanel::rebuildRows() {
             Row{material->getPath().filename().string(), IconKind::Material, true, true, {}, material->getPath()}});
     }
 
-    // --- Textures and atlases together, as textured quads.
+    // --- Plain textures as textured quads.
     std::vector<Pending> texturePending;
     for (const auto& texture : mResourceManager.getLoaded<ITextureAsset>()) {
         std::string key = "texture:" + texture->getPath().string();
@@ -137,13 +151,16 @@ void ResourceBrowserPanel::rebuildRows() {
         texturePending.push_back(Pending{
             key, Row{texture->getPath().filename().string(), IconKind::Texture, true, true, {}, texture->getPath()}});
     }
+
+    // --- Atlas manifests: the whole packed canvas, on their own tab.
+    std::vector<Pending> atlasPending;
     for (const auto& atlas : mResourceManager.getLoaded<ITextureAtlasAsset>()) {
         std::string key = "atlas:" + atlas->getPath().string();
         auto wholeCanvas =
             std::make_shared<ITextureAsset>(atlas->getWidth(), atlas->getHeight(), ITexture::Format::RGBA8,
                                             *atlas->getPixels(), mResourceManager.getImageDecoders());
         debugAtlas.addSource(key, wholeCanvas, glm::uvec2(iconPx, iconPx));
-        texturePending.push_back(Pending{
+        atlasPending.push_back(Pending{
             key, Row{atlas->getPath().filename().string(), IconKind::Texture, true, true, {}, atlas->getPath()}});
     }
 
@@ -189,6 +206,7 @@ void ResourceBrowserPanel::rebuildRows() {
 
     mMaterialRows = toRows(std::move(materialPending));
     mTextureRows = toRows(std::move(texturePending));
+    mAtlasRows = toRows(std::move(atlasPending));
     mFontRows = toRows(std::move(fontPending));
     mMeshRows = std::move(meshRows);
     mEntityRows = std::move(entityRows);
@@ -246,7 +264,7 @@ void ResourceBrowserPanel::rebuildRows() {
     std::unordered_set<std::string> loadedTextureNames = loadedFilenames(mResourceManager.getLoaded<ITextureAsset>());
     appendUnloaded(mTextureRows, filesUnder(mProjectDir / "textures", textureMatch), loadedTextureNames,
                    IconKind::Texture);
-    appendUnloaded(mTextureRows,
+    appendUnloaded(mAtlasRows,
                    filesUnder(mProjectDir / "atlases",
                               [](const auto& p) {
                                   return p.extension() == ".xml";
@@ -358,6 +376,41 @@ void ResourceBrowserPanel::drawNewMaterialModal() {
     }
 }
 
+void ResourceBrowserPanel::drawImportMtlButton() {
+    if (not ImGui::SmallButton("+ Import .mtl")) return;
+
+    FileDialog::requestPickOpenFile("Import .mtl", {"*.mtl"}, [this](std::optional<std::filesystem::path> picked) {
+        if (not picked) return;
+        try {
+            // Load in place so map_Kd/map_Ke resolve next to the .mtl, then
+            // convert to a standalone <Material> XML in this project.
+            auto mtl = mResourceManager.load<IMaterialAsset>(*picked);
+            MaterialData data = *mtl->getData();
+
+            std::filesystem::path texturesDir = mProjectDir / "textures";
+            std::filesystem::create_directories(texturesDir);
+            for (auto& [binding, texPath] : data.texturePaths) {
+                std::filesystem::path src(texPath);
+                if (not std::filesystem::exists(src)) continue;
+                std::filesystem::path dest = texturesDir / src.filename();
+                std::error_code ec;
+                if (not(std::filesystem::exists(dest) && std::filesystem::equivalent(src, dest, ec))) {
+                    std::filesystem::copy_file(src, dest, std::filesystem::copy_options::overwrite_existing);
+                }
+                texPath = (std::filesystem::path("textures") / src.filename()).string();
+            }
+
+            std::filesystem::path xmlPath = mProjectDir / "materials" / (picked->stem().string() + ".xml");
+            std::filesystem::create_directories(xmlPath.parent_path());
+            IMaterialAsset::writeNewFile(xmlPath, data);
+            mResourceManager.load<IMaterialAsset>(xmlPath);
+            refresh();
+        } catch (const std::exception& e) {
+            AELLO_LOG_WARNING("ResourceBrowserPanel", "Failed to import {}: {}", picked->string(), e.what());
+        }
+    });
+}
+
 void ResourceBrowserPanel::drawNewEntityButton() {
     if (ImGui::SmallButton("+ New Entity")) {
         FileDialog::requestPromptText("New Entity", "Name:", "NewEntity", [this](std::optional<std::string> name) {
@@ -461,11 +514,15 @@ bool ResourceBrowserPanel::drawRow(Row& row, int& column, int columns,
             if (ImGui::MenuItem("Place in Scene")) mOnPlaceEntityRequested(row.path);
             ImGui::Separator();
         }
-        // Textures and atlases share IconKind::Texture (see mTextureRows' own
-        // doc comment) - only a genuine image file makes sense as a new
-        // atlas's source, not an already-packed atlas manifest.
+        // Textures and atlases share IconKind::Texture - tell them apart by the
+        // manifest .xml extension. A plain image can seed a new atlas; an atlas
+        // manifest can be reopened for editing.
         if (row.kind == IconKind::Texture && row.loaded && row.path.extension() != ".xml" && mOnNewAtlasRequested) {
             if (ImGui::MenuItem("New Atlas from this Texture")) mOnNewAtlasRequested(row.path);
+            ImGui::Separator();
+        }
+        if (row.kind == IconKind::Texture && row.path.extension() == ".xml" && mOnEditAtlasRequested) {
+            if (ImGui::MenuItem("Edit Atlas")) mOnEditAtlasRequested(row.path);
             ImGui::Separator();
         }
 
@@ -590,25 +647,31 @@ void ResourceBrowserPanel::draw() {
             },
             [this]() {
                 drawNewMaterialModal();
+                ImGui::SameLine();
+                drawImportMtlButton();
             });
         drawTab(
             "Textures", mTextureRows,
             [this](const std::filesystem::path& p) {
-                if (lowerExtension(p) == ".xml") {
-                    mResourceManager.load<ITextureAtlasAsset>(p);
-                } else {
-                    mResourceManager.load<ITextureAsset>(p);
-                }
+                mResourceManager.load<ITextureAsset>(p);
             },
             [this]() {
                 drawImportButton("+ Add Texture", "Add Texture", {"*.png", "*.jpg", "*.jpeg"}, "textures",
                                  [this](const std::filesystem::path& p) {
                                      mResourceManager.load<ITextureAsset>(p);
                                  });
-                ImGui::SameLine();
+            });
+        drawTab(
+            "Atlases", mAtlasRows,
+            [this](const std::filesystem::path& p) {
+                mResourceManager.load<ITextureAtlasAsset>(p);
+                mResourceManager.registerAtlasManifest(p);
+            },
+            [this]() {
                 drawImportButton("+ Add Atlas", "Add Atlas", {"*.xml"}, "atlases",
                                  [this](const std::filesystem::path& p) {
                                      mResourceManager.load<ITextureAtlasAsset>(p);
+                                     mResourceManager.registerAtlasManifest(p);
                                  });
                 ImGui::SameLine();
                 drawNewAtlasButton();

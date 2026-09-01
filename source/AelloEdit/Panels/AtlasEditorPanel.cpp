@@ -17,6 +17,7 @@
 #include <Aello/Renderer/IRenderer.hpp>
 #include <Aello/Renderer/IShader.hpp>
 #include <Aello/Renderer/PipelineDesc.hpp>
+#include <Aello/Resource/AssetId.hpp>
 #include <Aello/Resource/ITextureAsset.hpp>
 #include <Aello/Resource/ResourceManager.hpp>
 
@@ -59,6 +60,51 @@ void AtlasEditorPanel::open(const std::filesystem::path& texturePath) {
     mLineStartCell.reset();
     mPendingLineRange.reset();
     mSaveNameBuf = {};
+    mEditPath.clear();
+
+    rebuildPreviewTexture();
+
+    mOpen = true;
+    mOpenRequested = true;
+}
+
+void AtlasEditorPanel::openExisting(const std::filesystem::path& atlasXmlPath) {
+    if (not mResourceManager or not mRenderer) return;
+
+    std::optional<AtlasManifestSpec> spec;
+    try {
+        spec = ITextureAtlasAsset::readManifestSpec(atlasXmlPath);
+    } catch (const std::exception& e) {
+        AELLO_LOG_WARNING("AtlasEditorPanel", "Can't read atlas {}: {}", atlasXmlPath.string(), e.what());
+        return;
+    }
+    if (not spec) {
+        AELLO_LOG_WARNING("AtlasEditorPanel",
+                          "Atlas {} uses features this editor can't round-trip (multiple images, explicit frame "
+                          "lists) - edit it by hand",
+                          atlasXmlPath.string());
+        return;
+    }
+
+    try {
+        mTexture = mResourceManager->load<ITextureAsset>(AssetId::fromString(spec->imagePath));
+    } catch (const std::exception& e) {
+        AELLO_LOG_WARNING("AtlasEditorPanel", "Failed to load atlas source image {}: {}", spec->imagePath, e.what());
+        return;
+    }
+
+    mImagePathForXml = spec->imagePath;
+    mTileWidth = static_cast<int>(spec->tileWidth);
+    mTileHeight = static_cast<int>(spec->tileHeight);
+    mTiles = spec->tiles;
+    mLines = spec->lines;
+    mMode = Mode::NameTile;
+    mPendingTileCell.reset();
+    mLineStartCell.reset();
+    mPendingLineRange.reset();
+    mSaveNameBuf = {};
+    copyToBuffer(mSaveNameBuf, atlasXmlPath.stem().string());
+    mEditPath = atlasXmlPath;
 
     rebuildPreviewTexture();
 
@@ -323,15 +369,23 @@ void AtlasEditorPanel::drawSidebar() {
     }
 
     ImGui::Separator();
-    ImGui::SetNextItemWidth(-1.0f);
-    ImGui::InputTextWithHint("##AtlasSaveName", "atlas name", mSaveNameBuf.data(), mSaveNameBuf.size());
+    bool editingInPlace = not mEditPath.empty();
+    if (editingInPlace) {
+        ImGui::TextDisabled("Editing %s", mEditPath.filename().string().c_str());
+    } else {
+        ImGui::SetNextItemWidth(-1.0f);
+        ImGui::InputTextWithHint("##AtlasSaveName", "atlas name", mSaveNameBuf.data(), mSaveNameBuf.size());
+    }
 
-    bool canSave = mTileWidth > 0 && mTileHeight > 0 && not mTiles.empty() && mSaveNameBuf[0] != '\0';
+    bool canSave =
+        mTileWidth > 0 && mTileHeight > 0 && not mTiles.empty() && (editingInPlace || mSaveNameBuf[0] != '\0');
     ImGui::BeginDisabled(not canSave);
-    if (ImGui::Button("Save Atlas")) {
-        std::string name = mSaveNameBuf.data();
-        std::string filename = name.ends_with(".xml") ? name : name + ".xml";
-        std::filesystem::path path = mProjectDir / "atlases" / filename;
+    if (ImGui::Button(editingInPlace ? "Save" : "Save Atlas")) {
+        std::filesystem::path path = mEditPath;
+        if (path.empty()) {
+            std::string name = mSaveNameBuf.data();
+            path = mProjectDir / "atlases" / (name.ends_with(".xml") ? name : name + ".xml");
+        }
         try {
             std::filesystem::create_directories(path.parent_path());
 
@@ -342,7 +396,12 @@ void AtlasEditorPanel::drawSidebar() {
             spec.tiles = mTiles;
             spec.lines = mLines;
             ITextureAtlasAsset::writeNewFile(path, spec);
-            mResourceManager->load<ITextureAtlasAsset>(path);
+
+            auto atlas = mResourceManager->load<ITextureAtlasAsset>(path);
+            if (editingInPlace) atlas->reload(); // pick up the just-written changes
+            // Register the tile/line ids right now, so they resolve without an
+            // app restart - see ResourceManager::registerAtlasManifest().
+            mResourceManager->registerAtlasManifest(path);
 
             if (mOnSaved) mOnSaved();
             mOpen = false;

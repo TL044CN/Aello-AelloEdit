@@ -27,6 +27,7 @@
 #include <Aello/Renderer/Renderables/MeshRenderable.hpp>
 #include <Aello/Renderer/Renderables/SpriteRenderable.hpp>
 #include <Aello/Renderer/SpriteComponent.hpp>
+#include <Aello/Resource/AssetId.hpp>
 #include <Aello/Resource/IMaterialAsset.hpp>
 #include <Aello/Resource/IMeshAsset.hpp>
 #include <Aello/Resource/ResourceManager.hpp>
@@ -345,7 +346,7 @@ void SceneViewportLayer::queueRenderableRebuild(Entity entity) {
 bool SceneViewportLayer::materialPathMatches(const std::string& candidate,
                                              const std::filesystem::path& changedPath) const {
     try {
-        return mResourceManager.load<IMaterialAsset>(candidate)->getPath() == changedPath;
+        return mResourceManager.load<IMaterialAsset>(AssetId::fromString(candidate))->getPath() == changedPath;
     } catch (const std::exception&) {
         return false;
     }
@@ -384,7 +385,7 @@ void SceneViewportLayer::applyRenderableRebuild(Entity entity, IRenderer& render
 
 void SceneViewportLayer::applySpriteRebuild(Entity entity, IRenderer& renderer, SpriteComponent& sprite) {
     try {
-        auto materialAsset = mResourceManager.load<IMaterialAsset>(sprite.materialPath);
+        auto materialAsset = mResourceManager.load<IMaterialAsset>(AssetId::fromString(sprite.materialPath));
         MaterialInstance material = materialAsset->instantiate(renderer, mRenderTarget.get());
         std::shared_ptr<IPipeline> pipeline = material.pipeline; // copy out before moving material below
 
@@ -410,8 +411,8 @@ void SceneViewportLayer::applyMeshRebuild(Entity entity, IRenderer& renderer, Me
     if (mesh.mesh.empty() || mesh.material.empty()) return;
 
     try {
-        auto meshAsset = mResourceManager.load<IMeshAsset>(mesh.mesh);
-        auto materialAsset = mResourceManager.load<IMaterialAsset>(mesh.material);
+        auto meshAsset = mResourceManager.load<IMeshAsset>(AssetId::fromString(mesh.mesh));
+        auto materialAsset = mResourceManager.load<IMaterialAsset>(AssetId::fromString(mesh.material));
 
         Transform* transform = mRegistry.tryGet<Transform>(entity);
         glm::vec3 center = transform ? transform->position : glm::vec3(0.0f);
@@ -447,13 +448,13 @@ Entity SceneViewportLayer::createEntity(const std::string& name) {
     return entity;
 }
 
-Entity SceneViewportLayer::placePrefab(const std::filesystem::path& prefabPath, IRenderer& renderer) {
-    auto prefab = mResourceManager.load<IEntityAsset>(prefabPath);
+Entity SceneViewportLayer::placePrefab(const std::string& prefabRef, IRenderer& renderer) {
+    auto prefab = mResourceManager.load<IEntityAsset>(AssetId::fromString(prefabRef));
     Entity entity = prefab->instantiate(mRegistry, renderer, mRenderTarget.get());
 
     WorldEntityPlacement placement;
     placement.id = generateId();
-    placement.prefabPath = prefabPath.string();
+    placement.prefabPath = prefabRef;
     mWorldData.entities.push_back(std::move(placement));
     mLiveEntities.push_back(entity);
     markSceneDirty();

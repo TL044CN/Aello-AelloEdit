@@ -239,12 +239,13 @@ public:
     ///          deferral). Mirrors IWorldAsset::instantiate()'s own prefab
     ///          branch: loads (or reuses, if already loaded) the prefab via
     ///          ResourceManager, then calls its own instantiate().
-    /// @param prefabPath The .entity.xml file to place
+    /// @param prefabRef The prefab's asset id ("entity.<stem>") or a path to its
+    ///                  .entity.xml - stored verbatim as the placement's prefab ref
     /// @param renderer Used to initialize the new entity's mesh renderable's
     ///                 GPU resources, if it has one
     /// @return The newly-created entity
-    /// @throws Exceptions::AssetException if prefabPath can't be loaded
-    Entity placePrefab(const std::filesystem::path& prefabPath, IRenderer& renderer);
+    /// @throws Exceptions::AssetException if prefabRef can't be loaded
+    Entity placePrefab(const std::string& prefabRef, IRenderer& renderer);
 
     /// @brief Push `entity`'s current live Transform into its RenderableRef's
     ///        renderable (a cheap in-place update - no pipeline/GPU-buffer

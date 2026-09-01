@@ -10,6 +10,8 @@
  */
 #include "AelloEdit/Panels/MaterialPickerModal.hpp"
 
+#include "AelloEdit/ProjectLayout.hpp"
+
 #include <imgui.h>
 
 #include <algorithm>
@@ -85,10 +87,11 @@ void draw() {
 
     if (not picked.empty()) {
         Callback callback = gPicker.callback;
+        std::string ref = ProjectLayout::friendlyAssetId(picked, gPicker.materialsDir.parent_path());
         ImGui::CloseCurrentPopup();
         ImGui::EndPopup();
         gPicker = PendingPicker{};
-        if (callback) callback(picked.string());
+        if (callback) callback(ref);
         return;
     }
 

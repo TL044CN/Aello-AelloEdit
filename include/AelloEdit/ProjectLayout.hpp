@@ -1,0 +1,60 @@
+/**
+ * @file ProjectLayout.hpp
+ * @author Shodan
+ * @brief The conventional subdirectory layout of an AelloEdit project and the
+ *        asset-id namespace each directory gets
+ * @version 0.1
+ * @date 2026-09-01
+ *
+ * @copyright Copyright (c) 2026
+ *
+ */
+#pragma once
+
+#include <array>
+#include <filesystem>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace Aello::Edit::ProjectLayout {
+
+/// @brief One conventional project subdirectory and the friendly asset-id
+///        namespace files under it are registered as (see
+///        ResourceManager::registerAssetDirectory)
+struct AssetDir {
+    std::string_view subdir;
+    std::string_view idPrefix;
+    std::string_view extensions; ///< space-separated, lowercase (e.g. ".png .jpg")
+};
+
+/// @brief The subdirs whose files become `<prefix><stem>` catalog ids
+inline constexpr std::array<AssetDir, 7> ceAssetDirs{{
+    {"materials", "material.", ".xml"},
+    {"textures", "texture.", ".png .jpg .jpeg .ktx2"},
+    {"atlases", "atlas.", ".xml"},
+    {"models", "mesh.", ".obj"},
+    {"entities", "entity.", ".xml"},
+    {"fonts", "font.", ".ttf .otf"},
+    {"audio", "sound.", ".wav .mp3 .ogg"},
+}};
+
+/// @brief Every subdir a fresh project is scaffolded with - ceAssetDirs plus the
+///        ones with no id namespace of their own
+inline constexpr std::array<std::string_view, 9> ceScaffoldDirs{
+    {"materials", "textures", "atlases", "models", "entities", "fonts", "audio", "worlds", "shaders"}};
+
+/// @brief Split a space-separated extension string (an AssetDir::extensions) into
+///        the vector ResourceManager::registerAssetDirectory expects
+std::vector<std::string> splitExtensions(std::string_view spaceSeparated);
+
+/// @brief The AssetDir whose subdir `file` sits directly under within
+///        `projectDir`, or nullptr
+const AssetDir* assetDirFor(const std::filesystem::path& file, const std::filesystem::path& projectDir);
+
+/// @brief The friendly catalog id a picker should store for `file` - `<prefix><stem>`
+///        if it's under a known ceAssetDirs subdir, otherwise its path relative
+///        to `projectDir` (matching what ResourceManager::scanDirectory registered)
+std::string friendlyAssetId(const std::filesystem::path& file, const std::filesystem::path& projectDir);
+
+} // namespace Aello::Edit::ProjectLayout

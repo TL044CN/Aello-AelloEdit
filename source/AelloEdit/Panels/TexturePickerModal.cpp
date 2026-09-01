@@ -11,7 +11,9 @@
 #include "AelloEdit/Panels/TexturePickerModal.hpp"
 
 #include "AelloEdit/PanelFilesystem.hpp"
+#include "AelloEdit/ProjectLayout.hpp"
 
+#include <Aello/Resource/AssetId.hpp>
 #include <Aello/Resource/ResourceManager.hpp>
 
 #include <imgui.h>
@@ -104,7 +106,6 @@ void draw() {
     std::vector<std::filesystem::path> textures = listFiles(gPicker.projectDir / "textures", isTextureFile);
     std::vector<std::filesystem::path> atlases = listFiles(gPicker.projectDir / "atlases", isAtlasFile);
 
-    std::string pickedPath;
     std::string pickedId;
 
     if (gPicker.resourceManager) {
@@ -129,14 +130,14 @@ void draw() {
         ImGui::SeparatorText("textures");
         for (const std::filesystem::path& file : textures) {
             if (ImGui::Selectable(file.filename().string().c_str()))
-                pickedPath = ("textures" / file.filename()).generic_string();
+                pickedId = ProjectLayout::friendlyAssetId(file, gPicker.projectDir);
         }
     }
     if (not atlases.empty()) {
         ImGui::SeparatorText("atlases");
         for (const std::filesystem::path& file : atlases) {
             if (ImGui::Selectable(file.filename().string().c_str()))
-                pickedPath = ("atlases" / file.filename()).generic_string();
+                pickedId = ProjectLayout::friendlyAssetId(file, gPicker.projectDir);
         }
     }
 
@@ -146,19 +147,15 @@ void draw() {
         finish(pickedId, true);
         return;
     }
-    if (not pickedPath.empty()) {
-        finish(pickedPath, false);
-        return;
-    }
 
     ImGui::Separator();
-    ImGui::TextDisabled("Or type a path directly:");
+    ImGui::TextDisabled("Or type a path / asset id directly:");
     ImGui::InputText("##TextureManualEntry", gPicker.manualEntry.data(), gPicker.manualEntry.size());
     ImGui::SameLine();
     if (ImGui::Button("Use")) {
         std::string value = gPicker.manualEntry.data();
         if (not value.empty()) {
-            finish(value, false);
+            finish(value, Aello::AssetId::fromString(value).isId());
             return;
         }
     }
