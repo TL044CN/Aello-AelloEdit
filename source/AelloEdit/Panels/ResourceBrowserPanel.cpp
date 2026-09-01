@@ -409,7 +409,14 @@ void ResourceBrowserPanel::importFile(const std::string& dialogTitle, const std:
             std::filesystem::path dest = destDir / picked->filename();
             try {
                 std::filesystem::create_directories(destDir);
-                std::filesystem::copy_file(*picked, dest, std::filesystem::copy_options::overwrite_existing);
+                // The pick may already be the project file itself (e.g. "New
+                // Atlas" on a texture that's already under textures/) - reuse it
+                // in place rather than copy_file() erroring on same-file copy.
+                std::error_code ec;
+                bool alreadyInProject = std::filesystem::exists(dest) && std::filesystem::equivalent(*picked, dest, ec);
+                if (not alreadyInProject) {
+                    std::filesystem::copy_file(*picked, dest, std::filesystem::copy_options::overwrite_existing);
+                }
                 load(dest);
                 refresh();
             } catch (const std::exception& e) {
@@ -476,8 +483,11 @@ bool ResourceBrowserPanel::drawRow(Row& row, int& column, int columns,
             }
         }
 
-        bool canDelete = canDuplicate && not row.loaded;
-        if (ImGui::MenuItem("Delete", nullptr, false, canDelete)) {
+        if (ImGui::MenuItem("Delete", nullptr, false, not row.path.empty())) {
+            // A loaded asset is first evicted from the ResourceManager (any live
+            // shared_ptr a renderable holds keeps it alive until released - see
+            // ResourceManager::unload()); then the file itself is removed.
+            if (row.loaded) mResourceManager.unload(AssetId{row.path});
             std::error_code ec;
             std::filesystem::remove(row.path, ec);
             if (ec) {
@@ -487,7 +497,7 @@ bool ResourceBrowserPanel::drawRow(Row& row, int& column, int columns,
             }
         }
         if (row.loaded) {
-            ImGui::TextDisabled("(loaded resources can't be deleted yet)");
+            ImGui::TextDisabled("(loaded - may still be used by the open scene)");
         }
         ImGui::EndPopup();
     }
