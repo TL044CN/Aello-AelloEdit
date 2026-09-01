@@ -11,6 +11,7 @@
  */
 #pragma once
 
+#include "AelloEdit/ColliderGizmoRenderable.hpp"
 #include "AelloEdit/GizmoCubeRenderable.hpp"
 #include "AelloEdit/GridRenderable.hpp"
 #include "AelloEdit/LightGizmoRenderable.hpp"
@@ -81,8 +82,9 @@ public:
     enum class PlayState { Stopped, Playing, Paused };
 
     /// @brief In-viewport manipulator mode for the selected entity, chosen from
-    ///        the toolbar. None hides the manipulator.
-    enum class GizmoMode { None, Translate, Rotate, Scale };
+    ///        the toolbar. None hides the manipulator. Collider drives the box
+    ///        handles on the selected entity's collider instead of its Transform.
+    enum class GizmoMode { None, Translate, Rotate, Scale, Collider };
 
     /// @brief A viewport ray hit - the entity plus the world-space sphere it was
     ///        hit through (for drawing a hover highlight around it)
@@ -148,6 +150,12 @@ private:
     std::shared_ptr<IPipeline> mLightGizmoPipeline;
     std::size_t mLightGizmoSignature = 0;
 
+    /// @brief Wireframe collider gizmo for the selected entity only - rebuilt in
+    ///        onUpdate() when the selection or that entity's collider/Transform
+    ///        changed. Shares mLightGizmoPipeline (both LineList gizmo geometry).
+    std::unique_ptr<RColliderGizmos> mColliderGizmos;
+    std::size_t mColliderGizmoSignature = 0;
+
     /// @brief The actual open-world logic, run once it's safe to (see this
     ///        class's own doc comment on mPendingOpenPath)
     void applyOpenWorld(const std::filesystem::path& path, IRenderer& renderer);
@@ -160,6 +168,15 @@ private:
     /// @brief Rebuild the light-gizmo wireframe geometry if the lights or the
     ///        selection changed since last frame
     void refreshLightGizmos(IRenderer& renderer);
+
+    /// @brief Rebuild the collider-gizmo wireframe if the selection or the
+    ///        selected entity's collider/Transform changed since last frame
+    void refreshColliderGizmos(IRenderer& renderer);
+
+    /// @brief Write every reflected component on `entity` back into its inline
+    ///        placement and mark the scene dirty - the persistence half of an
+    ///        Inspector/gizmo collider edit (mirrors convertToPrefab()'s loop)
+    void persistComponents(Entity entity);
 
     /// @brief Keep a fallback key light in place while the open world defines no
     ///        light entities of its own, so geometry isn't rendered at ambient
@@ -288,6 +305,18 @@ public:
     ///        scene dirty, and re-sync its renderable + lights - the write-back
     ///        path shared by the Inspector and the viewport gizmo
     void applyTransformEdit(Entity entity);
+
+    /// @brief Persist a collider edit (halfExtents/radius/offset) on `entity`
+    ///        into its placement - the write-back path shared by the Inspector's
+    ///        collider fields and the viewport collider-box gizmo. A no-op for a
+    ///        prefab-sourced placement.
+    void applyColliderEdit(Entity entity);
+
+    /// @brief Auto-size `entity`'s box/sphere collider (halfExtents/radius +
+    ///        offset) to tightly wrap its MeshComponent mesh, in the mesh's local
+    ///        bounds scaled by the entity's Transform scale. A no-op if the
+    ///        entity has no mesh or no box/sphere collider. Persists the result.
+    void fitColliderToMesh(Entity entity);
 
     /// @brief Get whether there are unsaved edits since the last save()/open
     bool isDirty() const {

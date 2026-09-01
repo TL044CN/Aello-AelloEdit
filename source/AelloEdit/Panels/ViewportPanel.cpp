@@ -20,6 +20,8 @@
 #include <Aello/Renderer/IRenderTarget.hpp>
 #include <Aello_GUI/Core/ImGuiLayer.hpp>
 
+#include <Aello_Physics/Components/Colliders.hpp>
+
 #include <imgui.h>
 
 #include <ImGuizmo.h>
@@ -133,6 +135,10 @@ void ViewportPanel::drawManipulator(const ImVec2& imagePos, const ImVec2& imageS
     using GizmoMode = SceneViewportLayer::GizmoMode;
     GizmoMode mode = mScene->getGizmoMode();
     if (mode == GizmoMode::None) return;
+    if (mode == GizmoMode::Collider) {
+        drawColliderManipulator(imagePos, imageSize);
+        return;
+    }
 
     auto selected = mScene->getSelectedEntity();
     ICamera* camera = mScene->getCamera();
@@ -168,6 +174,64 @@ void ViewportPanel::drawManipulator(const ImVec2& imagePos, const ImVec2& imageS
         transform->orientation = glm::quat_cast(rotation);
         transform->scale = scale;
         mScene->applyTransformEdit(*selected);
+    }
+}
+
+void ViewportPanel::drawColliderManipulator(const ImVec2& imagePos, const ImVec2& imageSize) {
+    auto selected = mScene->getSelectedEntity();
+    ICamera* camera = mScene->getCamera();
+    if (not selected || not camera) return;
+
+    Registry& registry = mScene->getRegistry();
+    Transform* transform = registry.tryGet<Transform>(*selected);
+    if (not transform) return;
+
+    auto* box = registry.tryGet<Physics::AABBCollider>(*selected);
+    auto* obb = registry.tryGet<Physics::OBBCollider>(*selected);
+    auto* sphere = registry.tryGet<Physics::SphereCollider>(*selected);
+    if (not box && not obb && not sphere) return;
+
+    auto glProjection = mScene->getGizmoGlProjection(imageSize.x / imageSize.y);
+    if (not glProjection) return;
+
+    glm::vec3 halfExtents = box ? box->halfExtents : obb ? obb->halfExtents : glm::vec3(sphere->radius);
+    glm::vec3 localOffset = box ? box->offset : obb ? obb->offset : sphere->offset;
+    glm::quat orientation = obb ? transform->orientation : glm::quat(1.0f, 0.0f, 0.0f, 0.0f);
+    glm::vec3 worldCenter = transform->position + (obb ? orientation * localOffset : localOffset);
+
+    glm::vec3 size = glm::max(halfExtents * 2.0f, glm::vec3(0.001f));
+    glm::mat4 model =
+        glm::translate(glm::mat4(1.0f), worldCenter) * glm::mat4_cast(orientation) * glm::scale(glm::mat4(1.0f), size);
+
+    ImGuizmo::SetOrthographic(false);
+    ImGuizmo::SetDrawlist();
+    ImGuizmo::SetRect(imagePos.x, imagePos.y, imageSize.x, imageSize.y);
+
+    glm::mat4 view = camera->getViewMatrix();
+    const float localBounds[6] = {-0.5f, -0.5f, -0.5f, 0.5f, 0.5f, 0.5f};
+
+    if (ImGuizmo::Manipulate(glm::value_ptr(view), glm::value_ptr(*glProjection), ImGuizmo::TRANSLATE, ImGuizmo::LOCAL,
+                             glm::value_ptr(model), nullptr, nullptr, localBounds, nullptr)) {
+        glm::vec3 newScale(glm::length(glm::vec3(model[0])), glm::length(glm::vec3(model[1])),
+                           glm::length(glm::vec3(model[2])));
+        glm::vec3 newCenter = glm::vec3(model[3]);
+        glm::vec3 newHalfExtents = newScale * 0.5f;
+        glm::vec3 newLocalOffset =
+            obb ? glm::conjugate(orientation) * (newCenter - transform->position) : newCenter - transform->position;
+
+        if (box) {
+            box->halfExtents = newHalfExtents;
+            box->offset = newLocalOffset;
+        }
+        if (obb) {
+            obb->halfExtents = newHalfExtents;
+            obb->offset = newLocalOffset;
+        }
+        if (sphere) {
+            sphere->radius = glm::max(newScale.x, glm::max(newScale.y, newScale.z)) * 0.5f;
+            sphere->offset = newLocalOffset;
+        }
+        mScene->applyColliderEdit(*selected);
     }
 }
 
@@ -217,7 +281,11 @@ void ViewportPanel::draw() {
     ImGuiIO& io = ImGui::GetIO();
     OrbitCameraController& orbit = mScene->getOrbitController();
 
-    bool nearGizmo = ImGuizmo::IsUsing();
+    bool nearGizmo = ImGuizmo::IsUsing() || ImGuizmo::IsUsingAny();
+    if (auto selected = mScene->getSelectedEntity();
+        selected && mScene->getGizmoMode() == SceneViewportLayer::GizmoMode::Collider && ImGuizmo::IsOver()) {
+        nearGizmo = true;
+    }
     if (auto selected = mScene->getSelectedEntity();
         selected && mScene->getGizmoMode() != SceneViewportLayer::GizmoMode::None) {
         if (Transform* t = mScene->getRegistry().tryGet<Transform>(*selected)) {

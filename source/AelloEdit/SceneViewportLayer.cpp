@@ -49,6 +49,7 @@
 #include <algorithm>
 #include <cmath>
 #include <exception>
+#include <limits>
 
 namespace Aello::Edit {
 
@@ -105,6 +106,9 @@ void SceneViewportLayer::onAttach(IRenderer& renderer) {
     mLightGizmoPipeline = renderer.createOffscreenPipeline(lightGizmoPipelineDesc, *mRenderTarget);
     mLightGizmos = std::make_unique<RLightGizmos>(mLightGizmoPipeline->getDescriptor());
     mLightGizmos->onInit(renderer);
+
+    mColliderGizmos = std::make_unique<RColliderGizmos>(mLightGizmoPipeline->getDescriptor());
+    mColliderGizmos->onInit(renderer);
 }
 
 void SceneViewportLayer::onDetach() {}
@@ -114,6 +118,7 @@ void SceneViewportLayer::onDestroy(IRenderer& renderer) {
     if (mGrid) mGrid->onDestroy(renderer);
     if (mGizmo) mGizmo->onDestroy(renderer);
     if (mLightGizmos) mLightGizmos->onDestroy(renderer);
+    if (mColliderGizmos) mColliderGizmos->onDestroy(renderer);
 }
 
 void SceneViewportLayer::onRender(IRenderer& /*renderer*/) {}
@@ -128,10 +133,11 @@ void SceneViewportLayer::onShadowPass(IRenderer& renderer) {
         mGrid->onRender(*mGridPipeline);
         mGridPipeline->unbind(renderer);
     }
-    if (hasWorldOpen() && mLightGizmos && mLightGizmoPipeline) {
+    if (hasWorldOpen() && mLightGizmoPipeline) {
         mLightGizmoPipeline->bind(renderer);
         pushCameraTo(*mLightGizmoPipeline, renderer);
-        mLightGizmos->onRender(*mLightGizmoPipeline);
+        if (mLightGizmos) mLightGizmos->onRender(*mLightGizmoPipeline);
+        if (mColliderGizmos) mColliderGizmos->onRender(*mLightGizmoPipeline);
         mLightGizmoPipeline->unbind(renderer);
     }
     if (mGizmo && mGizmoPipeline) {
@@ -182,6 +188,7 @@ void SceneViewportLayer::onUpdate(float deltaTime, IRenderer& renderer) {
         ensureViewportLighting();
         updateEntities(mRegistry, deltaTime);
         refreshLightGizmos(renderer);
+        refreshColliderGizmos(renderer);
     }
 }
 
@@ -245,6 +252,52 @@ void SceneViewportLayer::refreshLightGizmos(IRenderer& renderer) {
     mLightGizmoSignature = signature;
     renderer.waitIdle();
     mLightGizmos->rebuild(renderer, mRegistry, mSelectedEntity);
+}
+
+void SceneViewportLayer::refreshColliderGizmos(IRenderer& renderer) {
+    if (not mColliderGizmos) return;
+
+    std::size_t signature = 1469598103934665603ull;
+    auto mix = [&signature](float value) {
+        signature ^= static_cast<std::size_t>(static_cast<long long>(value * 256.0f));
+        signature *= 1099511628211ull;
+    };
+    auto mixVec3 = [&](const glm::vec3& v) {
+        mix(v.x);
+        mix(v.y);
+        mix(v.z);
+    };
+
+    if (mSelectedEntity && mRegistry.isValid(*mSelectedEntity)) {
+        Entity entity = *mSelectedEntity;
+        mix(static_cast<float>(entity.index + 1));
+        if (const Transform* transform = mRegistry.tryGet<Transform>(entity)) {
+            mixVec3(transform->position);
+            mix(transform->orientation.x + transform->orientation.y + transform->orientation.z +
+                transform->orientation.w);
+        }
+        if (const auto* box = mRegistry.tryGet<Physics::AABBCollider>(entity)) {
+            mixVec3(box->halfExtents);
+            mixVec3(box->offset);
+        }
+        if (const auto* obb = mRegistry.tryGet<Physics::OBBCollider>(entity)) {
+            mixVec3(obb->halfExtents);
+            mixVec3(obb->offset);
+        }
+        if (const auto* sphere = mRegistry.tryGet<Physics::SphereCollider>(entity)) {
+            mix(sphere->radius);
+            mixVec3(sphere->offset);
+        }
+        if (const auto* plane = mRegistry.tryGet<Physics::PlaneCollider>(entity)) {
+            mixVec3(plane->normal);
+            mix(plane->distance);
+        }
+    }
+
+    if (signature == mColliderGizmoSignature) return;
+    mColliderGizmoSignature = signature;
+    renderer.waitIdle();
+    mColliderGizmos->rebuild(renderer, mRegistry, mSelectedEntity);
 }
 
 bool SceneViewportLayer::onCursorMove(const CursorEvent& /*event*/) {
@@ -421,6 +474,64 @@ void SceneViewportLayer::applyTransformEdit(Entity entity) {
     }
     syncTransformToRenderable(entity);
     markLightsDirty();
+}
+
+void SceneViewportLayer::persistComponents(Entity entity) {
+    WorldEntityPlacement* placement = getPlacement(entity);
+    if (not placement || placement->prefabPath) return;
+    for (const ComponentRegistryEntry& entry : ComponentRegistry::instance().all())
+        entry.syncLiveToData(mRegistry, entity, placement->inlineEntity);
+    markSceneDirty();
+}
+
+void SceneViewportLayer::applyColliderEdit(Entity entity) {
+    persistComponents(entity);
+}
+
+void SceneViewportLayer::fitColliderToMesh(Entity entity) {
+    MeshComponent* mesh = mRegistry.tryGet<MeshComponent>(entity);
+    if (not mesh || mesh->mesh.empty()) return;
+
+    auto* box = mRegistry.tryGet<Physics::AABBCollider>(entity);
+    auto* obb = mRegistry.tryGet<Physics::OBBCollider>(entity);
+    auto* sphere = mRegistry.tryGet<Physics::SphereCollider>(entity);
+    if (not box && not obb && not sphere) return;
+
+    std::shared_ptr<const std::vector<MeshVertex>> vertices;
+    try {
+        vertices = mResourceManager.load<IMeshAsset>(AssetId::fromString(mesh->mesh))->getVertices();
+    } catch (const std::exception& e) {
+        AELLO_LOG_WARNING("SceneViewportLayer", "fitColliderToMesh: could not load mesh '{}': {}", mesh->mesh,
+                          e.what());
+        return;
+    }
+    if (not vertices || vertices->empty()) return;
+
+    glm::vec3 lo(std::numeric_limits<float>::max());
+    glm::vec3 hi(std::numeric_limits<float>::lowest());
+    for (const MeshVertex& vertex : *vertices) {
+        lo = glm::min(lo, vertex.position);
+        hi = glm::max(hi, vertex.position);
+    }
+
+    glm::vec3 scale(1.0f);
+    if (const Transform* transform = mRegistry.tryGet<Transform>(entity)) scale = transform->scale;
+    glm::vec3 halfExtents = 0.5f * (hi - lo) * scale;
+    glm::vec3 offset = 0.5f * (hi + lo) * scale;
+
+    if (box) {
+        box->halfExtents = halfExtents;
+        box->offset = offset;
+    }
+    if (obb) {
+        obb->halfExtents = halfExtents;
+        obb->offset = offset;
+    }
+    if (sphere) {
+        sphere->radius = glm::length(halfExtents); // circumscribing sphere - fully wraps the mesh
+        sphere->offset = offset;
+    }
+    persistComponents(entity);
 }
 
 std::optional<glm::mat4> SceneViewportLayer::getGizmoGlProjection(float imageAspect) const {
@@ -620,16 +731,13 @@ Entity SceneViewportLayer::addPrimitive(PrimitiveKind kind, PlaneAxis planeAxis)
         if (placement) placement->inlineEntity.set<T>(std::move(value));
     };
 
-    glm::vec3 planeNormal(0.0f, 1.0f, 0.0f);
     Transform transform;
     if (kind == PrimitiveKind::Plane) {
         transform.scale = glm::vec3(10.0f);
         if (planeAxis == PlaneAxis::XY) {
             transform.orientation = glm::angleAxis(glm::radians(90.0f), glm::vec3(1.0f, 0.0f, 0.0f));
-            planeNormal = glm::vec3(0.0f, 0.0f, 1.0f);
         } else if (planeAxis == PlaneAxis::YZ) {
             transform.orientation = glm::angleAxis(glm::radians(-90.0f), glm::vec3(0.0f, 0.0f, 1.0f));
-            planeNormal = glm::vec3(1.0f, 0.0f, 0.0f);
         }
     } else {
         transform.position = glm::vec3(0.0f, 3.0f, 0.0f);
@@ -639,7 +747,7 @@ Entity SceneViewportLayer::addPrimitive(PrimitiveKind kind, PlaneAxis planeAxis)
 
     add(MeshComponent{{}, meshId, materialId});
     if (kind == PrimitiveKind::Plane) {
-        add(Physics::PlaneCollider{{}, planeNormal, 0.0f});
+        add(Physics::PlaneCollider{{}, glm::vec3(0.0f, 1.0f, 0.0f), 0.0f});
     } else if (kind == PrimitiveKind::Cube) {
         add(Physics::AABBCollider{{}, glm::vec3(0.5f)});
         add(Physics::RigidBody{});

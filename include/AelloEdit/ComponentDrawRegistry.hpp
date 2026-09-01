@@ -29,7 +29,10 @@ class SceneViewportLayer;
 ///          entry here is drawn generically from ComponentRegistryEntry::fields.
 struct ComponentDrawEntry {
     std::type_index type;
-    bool (*draw)(void* component); ///< Returns true if a field changed this frame
+    /// @brief Draws the component's fields; returns true if one changed this
+    ///        frame. Gets the owning scene + entity for draws that need to act on
+    ///        siblings (e.g. a collider's "Fit to Mesh" reads the MeshComponent).
+    bool (*draw)(void* component, SceneViewportLayer& scene, Entity entity);
     /// @brief Called after draw() returns true, with the edited entity
     void (*onChanged)(SceneViewportLayer&, Entity);
     /// @brief Called after this component was removed from the entity; nullptr

@@ -40,7 +40,7 @@ namespace {
 
 /// @brief The toolbar's hand-drawn glyphs - no icon font, matching the editor's
 ///        own RGrid/RGizmoCube "draw it ourselves" style
-enum class ToolIcon { Play, Pause, Stop, Select, Move, Rotate, Scale, NewEntity, Primitive };
+enum class ToolIcon { Play, Pause, Stop, Select, Move, Rotate, Scale, Collider, NewEntity, Primitive };
 
 void drawToolGlyph(ImDrawList* dl, ImVec2 c, float r, ToolIcon icon, ImU32 col) {
     auto pt = [&](float x, float y) {
@@ -81,6 +81,15 @@ void drawToolGlyph(ImDrawList* dl, ImVec2 c, float r, ToolIcon icon, ImU32 col) 
         dl->AddRectFilled(pt(-0.95f, 0.45f), pt(-0.45f, 0.95f), col);
         dl->AddRect(pt(0.45f, -0.95f), pt(0.95f, -0.45f), col, 0.0f, 0, 1.8f);
         break;
+    case ToolIcon::Collider: {
+        dl->AddRect(pt(-0.85f, -0.45f), pt(0.35f, 0.75f), col, 0.0f, 0, 1.5f);
+        dl->AddRect(pt(-0.35f, -0.75f), pt(0.85f, 0.45f), col, 0.0f, 0, 1.5f);
+        dl->AddLine(pt(-0.85f, -0.45f), pt(-0.35f, -0.75f), col, 1.5f);
+        dl->AddLine(pt(0.35f, -0.45f), pt(0.85f, -0.75f), col, 1.5f);
+        dl->AddLine(pt(-0.85f, 0.75f), pt(-0.35f, 0.45f), col, 1.5f);
+        dl->AddLine(pt(0.35f, 0.75f), pt(0.85f, 0.45f), col, 1.5f);
+        break;
+    }
     case ToolIcon::NewEntity:
         dl->AddRect(pt(-0.8f, -0.8f), pt(0.8f, 0.8f), col, 2.5f, 0, 1.6f);
         dl->AddLine(pt(0.0f, -0.4f), pt(0.0f, 0.4f), col, 1.6f);
@@ -314,6 +323,7 @@ void ChromeLayer::drawToolbar() {
     modeButton("##move", ToolIcon::Move, GizmoMode::Translate, "Move");
     modeButton("##rotate", ToolIcon::Rotate, GizmoMode::Rotate, "Rotate");
     modeButton("##scale", ToolIcon::Scale, GizmoMode::Scale, "Scale");
+    modeButton("##collider", ToolIcon::Collider, GizmoMode::Collider, "Edit Collider");
 
     ImGui::SameLine(0.0f, 13.0f);
     if (toolButton("##newentity", ToolIcon::NewEntity, false, worldOpen, "New Entity")) {

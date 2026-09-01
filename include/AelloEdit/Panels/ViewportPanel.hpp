@@ -71,6 +71,11 @@ private:
     ///        write any drag back through SceneViewportLayer::applyTransformEdit
     void drawManipulator(const ImVec2& imagePos, const ImVec2& imageSize);
 
+    /// @brief Run ImGuizmo's bounding-box handles on the selected entity's
+    ///        collider (Collider gizmo mode), writing halfExtents/radius + offset
+    ///        back through SceneViewportLayer::applyColliderEdit
+    void drawColliderManipulator(const ImVec2& imagePos, const ImVec2& imageSize);
+
 public:
     /// @param scene The scene to display the render target/orbit camera of
     void setScene(SceneViewportLayer* scene) {

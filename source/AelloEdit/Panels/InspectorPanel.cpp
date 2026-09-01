@@ -84,7 +84,8 @@ void InspectorPanel::drawContent() {
 
             ImGui::PushID(entry.displayLabel.c_str());
             if (ImGui::CollapsingHeader(entry.displayLabel.c_str(), ImGuiTreeNodeFlags_DefaultOpen)) {
-                bool changed = custom ? custom->draw(component) : drawErasedFields(component, entry.fields);
+                bool changed =
+                    custom ? custom->draw(component, *mScene, entity) : drawErasedFields(component, entry.fields);
                 if (changed) {
                     entry.syncLiveToData(registry, entity, placement->inlineEntity);
                     if (custom) {

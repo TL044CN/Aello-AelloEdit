@@ -18,6 +18,8 @@
 #include <Aello/Renderer/MeshComponent.hpp>
 #include <Aello/Renderer/SpriteComponent.hpp>
 
+#include <Aello_Physics/Components/Colliders.hpp>
+
 #include <imgui.h>
 
 #include <typeindex>
@@ -29,7 +31,7 @@ namespace {
 
 bool gSpriteMaterialJustPicked = false;
 
-bool drawSpriteComponent(void* componentPtr) {
+bool drawSpriteComponent(void* componentPtr, SceneViewportLayer& /*scene*/, Entity /*entity*/) {
     auto& sprite = *static_cast<SpriteComponent*>(componentPtr);
     bool changed = false;
 
@@ -58,7 +60,7 @@ bool drawSpriteComponent(void* componentPtr) {
 
 bool gMeshFieldJustPicked = false;
 
-bool drawMeshComponent(void* componentPtr) {
+bool drawMeshComponent(void* componentPtr, SceneViewportLayer& /*scene*/, Entity /*entity*/) {
     auto& mesh = *static_cast<MeshComponent*>(componentPtr);
     bool changed = false;
 
@@ -101,6 +103,21 @@ void onRenderableRemoved(SceneViewportLayer& scene, Entity entity) {
     scene.queueRenderableRebuild(entity);
 }
 
+/// @brief Reflected fields (halfExtents/radius + offset) plus a button that
+///        auto-sizes the collider to wrap the entity's mesh
+template<typename Collider> bool drawCollider(void* componentPtr, SceneViewportLayer& scene, Entity entity) {
+    bool changed = drawComponentInspector(*static_cast<Collider*>(componentPtr));
+    if (ImGui::Button("Fit to Mesh")) {
+        scene.fitColliderToMesh(entity);
+        changed = true;
+    }
+    return changed;
+}
+
+void onColliderChanged(SceneViewportLayer& scene, Entity /*entity*/) {
+    scene.markSceneDirty();
+}
+
 } // namespace
 
 void registerComponentDraws() {
@@ -108,6 +125,15 @@ void registerComponentDraws() {
         std::type_index(typeid(SpriteComponent)), &drawSpriteComponent, &onRenderableChanged, &onRenderableRemoved});
     ComponentDrawRegistry::instance().add(ComponentDrawEntry{std::type_index(typeid(MeshComponent)), &drawMeshComponent,
                                                              &onRenderableChanged, &onRenderableRemoved});
+    ComponentDrawRegistry::instance().add(ComponentDrawEntry{std::type_index(typeid(Physics::AABBCollider)),
+                                                             &drawCollider<Physics::AABBCollider>, &onColliderChanged,
+                                                             nullptr});
+    ComponentDrawRegistry::instance().add(ComponentDrawEntry{std::type_index(typeid(Physics::OBBCollider)),
+                                                             &drawCollider<Physics::OBBCollider>, &onColliderChanged,
+                                                             nullptr});
+    ComponentDrawRegistry::instance().add(ComponentDrawEntry{std::type_index(typeid(Physics::SphereCollider)),
+                                                             &drawCollider<Physics::SphereCollider>, &onColliderChanged,
+                                                             nullptr});
 }
 
 } // namespace Aello::Edit
