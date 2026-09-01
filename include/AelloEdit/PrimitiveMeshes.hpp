@@ -18,6 +18,10 @@ namespace Aello::Edit {
 /// @brief The primitive shapes "Add Primitive" can spawn
 enum class PrimitiveKind { Plane, Cube, Sphere };
 
+/// @brief Which world plane a spawned Plane primitive lies in (its normal axis).
+///        XZ is the usual horizontal floor.
+enum class PlaneAxis { XZ, XY, YZ };
+
 /// @brief Write a Wavefront OBJ for `kind` to `path` (a 1x1 XZ plane, a unit
 ///        cube, or a radius-0.5 UV sphere - all centred on the origin). The file
 ///        loads through the ordinary ResourceManager OBJ path, so it shows in

@@ -99,26 +99,7 @@ void ScenePanel::draw() {
 
     drawWorldSection();
 
-    if (ImGui::Button("New Entity")) {
-        Entity entity = mScene->createEntity("Entity");
-        mScene->select(entity);
-        if (mOnEntitySelected) mOnEntitySelected();
-    }
-    ImGui::SameLine();
-    if (ImGui::Button("Add Primitive")) ImGui::OpenPopup("AddPrimitivePopup");
-    if (ImGui::BeginPopup("AddPrimitivePopup")) {
-        if (ImGui::MenuItem("Plane") && mOnAddPrimitive) mOnAddPrimitive(PrimitiveKind::Plane);
-        if (ImGui::MenuItem("Cube") && mOnAddPrimitive) mOnAddPrimitive(PrimitiveKind::Cube);
-        if (ImGui::MenuItem("Sphere") && mOnAddPrimitive) mOnAddPrimitive(PrimitiveKind::Sphere);
-        ImGui::EndPopup();
-    }
-    ImGui::SameLine();
-    ImGui::BeginDisabled(not mScene->isDirty());
-    if (ImGui::Button("Save")) mScene->save();
-    ImGui::EndDisabled();
-
     auto selected = mScene->getSelectedEntity();
-    ImGui::SameLine();
     ImGui::BeginDisabled(not selected);
     if (ImGui::Button("Delete") && selected) mScene->deleteEntity(*selected);
     ImGui::EndDisabled();

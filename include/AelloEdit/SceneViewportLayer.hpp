@@ -346,8 +346,9 @@ public:
     ///        Cube/Sphere = a dynamic RigidBody above the origin). The caller
     ///        should refresh the Resources browser afterwards.
     /// @param kind Plane, Cube, or Sphere - see PrimitiveMeshes.hpp
+    /// @param planeAxis Which world plane a Plane lies in (ignored for Cube/Sphere)
     /// @return The newly-created entity
-    Entity addPrimitive(PrimitiveKind kind);
+    Entity addPrimitive(PrimitiveKind kind, PlaneAxis planeAxis = PlaneAxis::XZ);
 
     /// @brief Instantiate an existing .entity.xml prefab into the live scene
     ///        and add a matching prefab-referencing placement to mWorldData

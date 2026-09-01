@@ -10,8 +10,6 @@
  */
 #pragma once
 
-#include "AelloEdit/PrimitiveMeshes.hpp"
-
 #include <Aello/Core/Id.hpp>
 #include <Aello/ECS/Entity.hpp>
 
@@ -32,17 +30,12 @@ class ScenePanel {
 private:
     SceneViewportLayer* mScene = nullptr; ///< Non-owning
 
-    /// @brief Fired whenever a row is selected (including right after New
-    ///        Entity)
+    /// @brief Fired whenever an entity row is selected
     std::function<void()> mOnEntitySelected;
 
     /// @brief Fired by the "To Prefab" button - the owner prompts for a name
     ///        and calls SceneViewportLayer::convertToPrefab()
     std::function<void(Entity)> mOnConvertToPrefab;
-
-    /// @brief Fired by an "Add Primitive" menu pick - the owner calls
-    ///        SceneViewportLayer::addPrimitive() and refreshes the browser
-    std::function<void(PrimitiveKind)> mOnAddPrimitive;
 
     /// @name World-metadata edit buffers (fixed-size, the editor's convention)
     /// @details Re-synced from the open World's WorldMetadata every frame no ImGui
@@ -77,11 +70,6 @@ public:
     /// @param callback Takes the entity whose placement to convert
     void setOnConvertToPrefab(std::function<void(Entity)> callback) {
         mOnConvertToPrefab = std::move(callback);
-    }
-
-    /// @brief Set the callback fired by an "Add Primitive" menu pick
-    void setOnAddPrimitive(std::function<void(PrimitiveKind)> callback) {
-        mOnAddPrimitive = std::move(callback);
     }
 
     /// @brief Draw the panel

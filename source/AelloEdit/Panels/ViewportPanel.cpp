@@ -173,7 +173,6 @@ void ViewportPanel::drawManipulator(const ImVec2& imagePos, const ImVec2& imageS
 
 void ViewportPanel::draw() {
     ImGui::Begin("Viewport", nullptr, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
-    ImGuizmo::BeginFrame();
 
     if (not mScene || not mScene->hasWorldOpen()) {
         ImGui::TextDisabled("No world open - File > Open World or Entity...");
@@ -214,54 +213,76 @@ void ViewportPanel::draw() {
     ImGui::Image(reinterpret_cast<ImTextureID>(mTextureId), imageSize);
 
     drawGizmoLabels(imagePos, imageSize);
-    drawManipulator(imagePos, imageSize);
-    drawHoverHighlight(imagePos, imageSize);
 
-    ImGui::SetCursorScreenPos(imagePos);
-    ImGui::SetNextItemAllowOverlap();
-    ImGui::InvisibleButton("##ViewportInput", imageSize);
-    bool hovered = ImGui::IsItemHovered();
     ImGuiIO& io = ImGui::GetIO();
     OrbitCameraController& orbit = mScene->getOrbitController();
 
-    bool gizmoBusy = ImGuizmo::IsOver() || ImGuizmo::IsUsing();
-
-    if (hovered && not gizmoBusy && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
-        mDragging = true;
-        mLeftDownX = io.MousePos.x;
-        mLeftDownY = io.MousePos.y;
-        orbit.onMouseButton(GLFW_MOUSE_BUTTON_LEFT, GLFW_PRESS);
+    bool nearGizmo = ImGuizmo::IsUsing();
+    if (auto selected = mScene->getSelectedEntity();
+        selected && mScene->getGizmoMode() != SceneViewportLayer::GizmoMode::None) {
+        if (Transform* t = mScene->getRegistry().tryGet<Transform>(*selected)) {
+            if (ICamera* cam = mScene->getCamera()) {
+                glm::vec4 clip = cam->getProjectionMatrix() * cam->getViewMatrix() * glm::vec4(t->position, 1.0f);
+                if (clip.w > 0.0f) {
+                    ImVec2 gp(imagePos.x + ((clip.x / clip.w) * 0.5f + 0.5f) * imageSize.x,
+                              imagePos.y + ((clip.y / clip.w) * 0.5f + 0.5f) * imageSize.y);
+                    float d = std::sqrt((io.MousePos.x - gp.x) * (io.MousePos.x - gp.x) +
+                                        (io.MousePos.y - gp.y) * (io.MousePos.y - gp.y));
+                    if (d < 0.16f * imageSize.y) nearGizmo = true;
+                }
+            }
+        }
     }
-    if (mDragging && ImGui::IsMouseReleased(ImGuiMouseButton_Left)) {
+
+    if (nearGizmo) {
         mDragging = false;
-        orbit.onMouseButton(GLFW_MOUSE_BUTTON_LEFT, GLFW_RELEASE);
-        // A left press+release that barely moved is a select-click, not an orbit.
-        float dragDist = std::abs(io.MousePos.x - mLeftDownX) + std::abs(io.MousePos.y - mLeftDownY);
-        if (dragDist < 3.0f && not gizmoBusy) {
-            auto [ndcX, ndcY] = screenToNdc(io.MousePos, imagePos, imageSize);
-            auto hit = mScene->pickEntityAtNdc(ndcX, ndcY);
-            if (hit)
-                mScene->select(hit->entity);
-            else
-                mScene->clearSelection();
-            if (mOnEntitySelected) mOnEntitySelected();
-        }
-    }
-    if (mDragging) orbit.onMouseMove(io.MouseDelta.x, io.MouseDelta.y);
+        mPanning = false;
+        drawManipulator(imagePos, imageSize);
+    } else {
+        drawManipulator(imagePos, imageSize);
+        drawHoverHighlight(imagePos, imageSize);
 
-    if (hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Right)) mPanning = true;
-    if (mPanning && ImGui::IsMouseReleased(ImGuiMouseButton_Right)) mPanning = false;
-    if (mPanning && (io.MouseDelta.x != 0.0f || io.MouseDelta.y != 0.0f)) {
-        if (ICamera* camera = mScene->getCamera()) {
-            constexpr float cePanSpeed = 0.003f;
-            float scale = cePanSpeed * orbit.getDistance();
-            glm::vec3 pan =
-                -camera->getRight() * (io.MouseDelta.x * scale) + camera->getUp() * (io.MouseDelta.y * scale);
-            orbit.setTarget(orbit.getTarget() + pan);
-        }
-    }
+        ImGui::SetCursorScreenPos(imagePos);
+        ImGui::SetNextItemAllowOverlap();
+        ImGui::InvisibleButton("##ViewportInput", imageSize);
+        bool hovered = ImGui::IsItemHovered();
 
-    if (hovered && io.MouseWheel != 0.0f) orbit.onMouseScroll(io.MouseWheel);
+        if (hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
+            mDragging = true;
+            mLeftDownX = io.MousePos.x;
+            mLeftDownY = io.MousePos.y;
+            orbit.onMouseButton(GLFW_MOUSE_BUTTON_LEFT, GLFW_PRESS);
+        }
+        if (mDragging && ImGui::IsMouseReleased(ImGuiMouseButton_Left)) {
+            mDragging = false;
+            orbit.onMouseButton(GLFW_MOUSE_BUTTON_LEFT, GLFW_RELEASE);
+            float dragDist = std::abs(io.MousePos.x - mLeftDownX) + std::abs(io.MousePos.y - mLeftDownY);
+            if (dragDist < 3.0f) {
+                auto [ndcX, ndcY] = screenToNdc(io.MousePos, imagePos, imageSize);
+                auto hit = mScene->pickEntityAtNdc(ndcX, ndcY);
+                if (hit)
+                    mScene->select(hit->entity);
+                else
+                    mScene->clearSelection();
+                if (mOnEntitySelected) mOnEntitySelected();
+            }
+        }
+        if (mDragging) orbit.onMouseMove(io.MouseDelta.x, io.MouseDelta.y);
+
+        if (hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Right)) mPanning = true;
+        if (mPanning && ImGui::IsMouseReleased(ImGuiMouseButton_Right)) mPanning = false;
+        if (mPanning && (io.MouseDelta.x != 0.0f || io.MouseDelta.y != 0.0f)) {
+            if (ICamera* camera = mScene->getCamera()) {
+                constexpr float cePanSpeed = 0.003f;
+                float scale = cePanSpeed * orbit.getDistance();
+                glm::vec3 pan =
+                    -camera->getRight() * (io.MouseDelta.x * scale) + camera->getUp() * (io.MouseDelta.y * scale);
+                orbit.setTarget(orbit.getTarget() + pan);
+            }
+        }
+
+        if (hovered && io.MouseWheel != 0.0f) orbit.onMouseScroll(io.MouseWheel);
+    }
 
     ImGui::SetCursorScreenPos(ImVec2(imagePos.x + 6.0f, imagePos.y + 6.0f));
     if (ImGui::Button("Reset View")) {

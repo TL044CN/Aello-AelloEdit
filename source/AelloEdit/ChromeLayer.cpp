@@ -29,12 +29,99 @@
 #include <imgui.h>
 #include <imgui_internal.h> // DockBuilder* - programmatic default layout, see buildDefaultDockLayout()
 
+#include <ImGuizmo.h>
+
 #include <cstdlib>
 #include <filesystem>
 #include <optional>
 #include <string>
 
 namespace {
+
+/// @brief The toolbar's hand-drawn glyphs - no icon font, matching the editor's
+///        own RGrid/RGizmoCube "draw it ourselves" style
+enum class ToolIcon { Play, Pause, Stop, Select, Move, Rotate, Scale, NewEntity, Primitive };
+
+void drawToolGlyph(ImDrawList* dl, ImVec2 c, float r, ToolIcon icon, ImU32 col) {
+    auto pt = [&](float x, float y) {
+        return ImVec2(c.x + x * r, c.y + y * r);
+    };
+    switch (icon) {
+    case ToolIcon::Play:
+        dl->AddTriangleFilled(pt(-0.55f, -0.8f), pt(-0.55f, 0.8f), pt(0.8f, 0.0f), col);
+        break;
+    case ToolIcon::Pause:
+        dl->AddRectFilled(pt(-0.6f, -0.8f), pt(-0.15f, 0.8f), col);
+        dl->AddRectFilled(pt(0.15f, -0.8f), pt(0.6f, 0.8f), col);
+        break;
+    case ToolIcon::Stop:
+        dl->AddRectFilled(pt(-0.7f, -0.7f), pt(0.7f, 0.7f), col);
+        break;
+    case ToolIcon::Select: {
+        ImVec2 arrow[3] = {pt(-0.7f, -0.7f), pt(0.15f, -0.05f), pt(-0.15f, 0.25f)};
+        dl->AddConvexPolyFilled(arrow, 3, col);
+        dl->AddLine(pt(-0.1f, 0.2f), pt(0.5f, 0.75f), col, 2.5f);
+        break;
+    }
+    case ToolIcon::Move:
+        dl->AddLine(pt(0.0f, -0.85f), pt(0.0f, 0.85f), col, 1.8f);
+        dl->AddLine(pt(-0.85f, 0.0f), pt(0.85f, 0.0f), col, 1.8f);
+        dl->AddTriangleFilled(pt(0.0f, -1.0f), pt(-0.28f, -0.55f), pt(0.28f, -0.55f), col);
+        dl->AddTriangleFilled(pt(0.0f, 1.0f), pt(-0.28f, 0.55f), pt(0.28f, 0.55f), col);
+        dl->AddTriangleFilled(pt(-1.0f, 0.0f), pt(-0.55f, -0.28f), pt(-0.55f, 0.28f), col);
+        dl->AddTriangleFilled(pt(1.0f, 0.0f), pt(0.55f, -0.28f), pt(0.55f, 0.28f), col);
+        break;
+    case ToolIcon::Rotate:
+        dl->PathArcTo(c, r * 0.85f, -2.7f, 1.4f, 24);
+        dl->PathStroke(col, ImDrawFlags_None, 1.8f);
+        dl->AddTriangleFilled(pt(0.95f, -0.55f), pt(0.35f, -0.5f), pt(0.9f, 0.15f), col);
+        break;
+    case ToolIcon::Scale:
+        dl->AddLine(pt(-0.7f, 0.7f), pt(0.7f, -0.7f), col, 1.8f);
+        dl->AddRectFilled(pt(-0.95f, 0.45f), pt(-0.45f, 0.95f), col);
+        dl->AddRect(pt(0.45f, -0.95f), pt(0.95f, -0.45f), col, 0.0f, 0, 1.8f);
+        break;
+    case ToolIcon::NewEntity:
+        dl->AddRect(pt(-0.8f, -0.8f), pt(0.8f, 0.8f), col, 2.5f, 0, 1.6f);
+        dl->AddLine(pt(0.0f, -0.4f), pt(0.0f, 0.4f), col, 1.6f);
+        dl->AddLine(pt(-0.4f, 0.0f), pt(0.4f, 0.0f), col, 1.6f);
+        break;
+    case ToolIcon::Primitive: {
+        ImVec2 hexagon[6] = {pt(0.0f, -0.95f), pt(0.85f, -0.475f), pt(0.85f, 0.475f),
+                             pt(0.0f, 0.95f),  pt(-0.85f, 0.475f), pt(-0.85f, -0.475f)};
+        dl->AddPolyline(hexagon, 6, col, ImDrawFlags_Closed, 1.4f);
+        dl->AddLine(pt(0.0f, -0.95f), pt(0.0f, 0.0f), col, 1.4f);
+        dl->AddLine(pt(0.0f, 0.0f), pt(0.85f, 0.475f), col, 1.4f);
+        dl->AddLine(pt(0.0f, 0.0f), pt(-0.85f, 0.475f), col, 1.4f);
+        break;
+    }
+    }
+}
+
+/// @brief A 22px icon button for the toolbar - `active` gets a filled bg,
+///        hover a lighter one; a disabled one is dimmed and inert
+bool toolButton(const char* id, ToolIcon icon, bool active, bool enabled, const char* tooltip) {
+    constexpr float ceButton = 22.0f;
+    ImVec2 topLeft = ImGui::GetCursorScreenPos();
+    bool clicked = false;
+    ImGui::BeginDisabled(not enabled);
+    clicked = ImGui::InvisibleButton(id, ImVec2(ceButton, ceButton));
+    ImGui::EndDisabled();
+    bool hovered = enabled && ImGui::IsItemHovered();
+    if (hovered && tooltip) ImGui::SetTooltip("%s", tooltip);
+
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    ImVec2 bottomRight(topLeft.x + ceButton, topLeft.y + ceButton);
+    if (active)
+        dl->AddRectFilled(topLeft, bottomRight, ImGui::GetColorU32(ImGuiCol_ButtonActive), 3.0f);
+    else if (hovered)
+        dl->AddRectFilled(topLeft, bottomRight, ImGui::GetColorU32(ImGuiCol_ButtonHovered), 3.0f);
+
+    ImU32 glyphColor = enabled ? IM_COL32(230, 230, 230, 255) : IM_COL32(120, 120, 120, 255);
+    drawToolGlyph(dl, ImVec2(topLeft.x + ceButton * 0.5f, topLeft.y + ceButton * 0.5f), ceButton * 0.34f, icon,
+                  glyphColor);
+    return clicked;
+}
 
 /// @brief Lay out the panel docks the first time the app ever runs
 void buildDefaultDockLayout(ImGuiID dockspaceId) {
@@ -63,7 +150,7 @@ namespace Aello::Edit {
 ChromeLayer::ChromeLayer(ResourceManager& resourceManager, IRenderer& renderer, SceneViewportLayer& sceneViewport,
                          Aello::GUI::AssetPreviewLayer& previewLayer, Aello::GUI::ImGuiLayer& imguiLayer)
     : mResourceManager(resourceManager), mSceneViewport(sceneViewport), mPreviewLayer(previewLayer),
-    mResourceBrowser(resourceManager, renderer), mWorlds(resourceManager) {
+      mResourceBrowser(resourceManager, renderer), mWorlds(resourceManager) {
     registerComponentDraws();
 
     mInspector.setScene(&mSceneViewport);
@@ -88,12 +175,6 @@ ChromeLayer::ChromeLayer(ResourceManager& resourceManager, IRenderer& renderer, 
                                           if (not name) return;
                                           if (mSceneViewport.convertToPrefab(entity, *name)) mResourceBrowser.refresh();
                                       });
-    });
-    mScene.setOnAddPrimitive([this](PrimitiveKind kind) {
-        Entity entity = mSceneViewport.addPrimitive(kind);
-        mResourceBrowser.refresh();
-        mSceneViewport.select(entity);
-        mLeftPanelMode = LeftPanelMode::Entity;
     });
 
     mMaterialEditor.setup(resourceManager, renderer, previewLayer);
@@ -193,7 +274,8 @@ void ChromeLayer::drawMenuBar() {
         ImGui::EndMenu();
     }
     if (ImGui::BeginMenu("Edit")) {
-        ImGui::MenuItem("(nothing to edit yet)", nullptr, false, false);
+        if (ImGui::MenuItem("Save World", "Ctrl+S", false, mSceneViewport.hasWorldOpen() && mSceneViewport.isDirty()))
+            mSceneViewport.save();
         ImGui::EndMenu();
     }
 
@@ -205,42 +287,60 @@ void ChromeLayer::drawToolbar() {
     using GizmoMode = SceneViewportLayer::GizmoMode;
 
     ImGui::BeginChild("Toolbar", ImVec2(0.0f, 28.0f), false, ImGuiWindowFlags_NoScrollbar);
+    ImGui::SetCursorPosY(ImGui::GetCursorPosY() + 3.0f);
 
+    const bool worldOpen = mSceneViewport.hasWorldOpen();
     const PlayState state = mSceneViewport.getPlayState();
-    ImGui::BeginDisabled(not mSceneViewport.hasWorldOpen());
 
-    ImGui::BeginDisabled(state == PlayState::Playing);
-    if (ImGui::Button("Play")) mSceneViewport.play();
-    ImGui::EndDisabled();
-    ImGui::SameLine();
-    ImGui::BeginDisabled(state != PlayState::Playing);
-    if (ImGui::Button("Pause")) mSceneViewport.pause();
-    ImGui::EndDisabled();
-    ImGui::SameLine();
-    ImGui::BeginDisabled(state == PlayState::Stopped);
-    if (ImGui::Button("Stop")) mSceneViewport.stop();
-    ImGui::EndDisabled();
+    if (toolButton("##play", ToolIcon::Play, state == PlayState::Playing, worldOpen && state != PlayState::Playing,
+                   "Play"))
+        mSceneViewport.play();
+    ImGui::SameLine(0.0f, 3.0f);
+    if (toolButton("##pause", ToolIcon::Pause, state == PlayState::Paused, worldOpen && state == PlayState::Playing,
+                   "Pause"))
+        mSceneViewport.pause();
+    ImGui::SameLine(0.0f, 3.0f);
+    if (toolButton("##stop", ToolIcon::Stop, false, worldOpen && state != PlayState::Stopped, "Stop"))
+        mSceneViewport.stop();
 
-    ImGui::SameLine();
-    ImGui::TextUnformatted("|");
-    ImGui::SameLine();
+    ImGui::SameLine(0.0f, 16.0f);
 
-    // Gizmo mode for the in-viewport manipulator - the active one is tinted.
     const GizmoMode gizmo = mSceneViewport.getGizmoMode();
-    auto modeButton = [&](const char* label, GizmoMode mode) {
-        bool active = gizmo == mode;
-        if (active) ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_ButtonActive));
-        if (ImGui::Button(label)) mSceneViewport.setGizmoMode(mode);
-        if (active) ImGui::PopStyleColor();
-        ImGui::SameLine();
+    auto modeButton = [&](const char* id, ToolIcon icon, GizmoMode mode, const char* tip) {
+        if (toolButton(id, icon, gizmo == mode, worldOpen, tip)) mSceneViewport.setGizmoMode(mode);
+        ImGui::SameLine(0.0f, 3.0f);
+    };
+    modeButton("##select", ToolIcon::Select, GizmoMode::None, "Select");
+    modeButton("##move", ToolIcon::Move, GizmoMode::Translate, "Move");
+    modeButton("##rotate", ToolIcon::Rotate, GizmoMode::Rotate, "Rotate");
+    modeButton("##scale", ToolIcon::Scale, GizmoMode::Scale, "Scale");
+
+    ImGui::SameLine(0.0f, 13.0f);
+    if (toolButton("##newentity", ToolIcon::NewEntity, false, worldOpen, "New Entity")) {
+        mSceneViewport.select(mSceneViewport.createEntity("Entity"));
+        mLeftPanelMode = LeftPanelMode::Entity;
+    }
+    ImGui::SameLine(0.0f, 3.0f);
+    if (toolButton("##primitive", ToolIcon::Primitive, false, worldOpen, "Add Primitive"))
+        ImGui::OpenPopup("AddPrimitivePopup");
+    if (ImGui::BeginPopup("AddPrimitivePopup")) {
+        auto spawn = [this](PrimitiveKind kind, PlaneAxis axis = PlaneAxis::XZ) {
+            mSceneViewport.select(mSceneViewport.addPrimitive(kind, axis));
+            mResourceBrowser.refresh();
+            mLeftPanelMode = LeftPanelMode::Entity;
         };
-    modeButton("Select", GizmoMode::None);
-    modeButton("Move", GizmoMode::Translate);
-    modeButton("Rotate", GizmoMode::Rotate);
-    modeButton("Scale", GizmoMode::Scale);
+        if (ImGui::BeginMenu("Plane")) {
+            if (ImGui::MenuItem("XZ (floor)")) spawn(PrimitiveKind::Plane, PlaneAxis::XZ);
+            if (ImGui::MenuItem("XY")) spawn(PrimitiveKind::Plane, PlaneAxis::XY);
+            if (ImGui::MenuItem("YZ")) spawn(PrimitiveKind::Plane, PlaneAxis::YZ);
+            ImGui::EndMenu();
+        }
+        if (ImGui::MenuItem("Cube")) spawn(PrimitiveKind::Cube);
+        if (ImGui::MenuItem("Sphere")) spawn(PrimitiveKind::Sphere);
+        ImGui::EndPopup();
+    }
     ImGui::NewLine();
 
-    ImGui::EndDisabled();
     ImGui::EndChild();
     ImGui::Separator();
 }
@@ -262,15 +362,17 @@ void ChromeLayer::createProjectScaffold(const std::filesystem::path& dir) {
 }
 
 void ChromeLayer::onRender(IRenderer& renderer) {
+    ImGuizmo::BeginFrame(); // must run right after ImGui's NewFrame, before any window
+
     const ImGuiViewport* viewport = ImGui::GetMainViewport();
     ImGui::SetNextWindowPos(viewport->WorkPos);
     ImGui::SetNextWindowSize(viewport->WorkSize);
     ImGui::SetNextWindowViewport(viewport->ID);
 
     ImGuiWindowFlags hostFlags = ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_NoTitleBar |
-        ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove |
-        ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoNavFocus |
-        ImGuiWindowFlags_MenuBar;
+                                 ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove |
+                                 ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoNavFocus |
+                                 ImGuiWindowFlags_MenuBar;
 
     ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 0.0f);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
@@ -280,6 +382,11 @@ void ChromeLayer::onRender(IRenderer& renderer) {
 
     drawMenuBar();
     drawToolbar();
+
+    if (mSceneViewport.hasWorldOpen() && mSceneViewport.isDirty() && not ImGui::GetIO().WantTextInput &&
+        ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_S))
+        mSceneViewport.save();
+
     FileDialog::draw();
     ShaderPickerModal::draw();
     MaterialPickerModal::draw();

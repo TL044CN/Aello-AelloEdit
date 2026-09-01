@@ -44,6 +44,7 @@
 
 #include <glm/glm.hpp>
 #include <glm/gtc/matrix_transform.hpp>
+#include <glm/gtc/quaternion.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -586,7 +587,7 @@ Entity SceneViewportLayer::createEntity(const std::string& name) {
     return entity;
 }
 
-Entity SceneViewportLayer::addPrimitive(PrimitiveKind kind) {
+Entity SceneViewportLayer::addPrimitive(PrimitiveKind kind, PlaneAxis planeAxis) {
     const char* stem = primitiveStem(kind);
     const std::string meshId = std::string("mesh.") + stem;
     const std::string materialId = "material.primitive_lit";
@@ -619,17 +620,26 @@ Entity SceneViewportLayer::addPrimitive(PrimitiveKind kind) {
         if (placement) placement->inlineEntity.set<T>(std::move(value));
     };
 
+    glm::vec3 planeNormal(0.0f, 1.0f, 0.0f);
     Transform transform;
-    if (kind == PrimitiveKind::Plane)
-        transform.scale = glm::vec3(10.0f, 1.0f, 10.0f);
-    else
+    if (kind == PrimitiveKind::Plane) {
+        transform.scale = glm::vec3(10.0f);
+        if (planeAxis == PlaneAxis::XY) {
+            transform.orientation = glm::angleAxis(glm::radians(90.0f), glm::vec3(1.0f, 0.0f, 0.0f));
+            planeNormal = glm::vec3(0.0f, 0.0f, 1.0f);
+        } else if (planeAxis == PlaneAxis::YZ) {
+            transform.orientation = glm::angleAxis(glm::radians(-90.0f), glm::vec3(0.0f, 0.0f, 1.0f));
+            planeNormal = glm::vec3(1.0f, 0.0f, 0.0f);
+        }
+    } else {
         transform.position = glm::vec3(0.0f, 3.0f, 0.0f);
+    }
     mRegistry.get<Transform>(entity) = transform;
     if (placement) placement->inlineEntity.transform = transform;
 
     add(MeshComponent{{}, meshId, materialId});
     if (kind == PrimitiveKind::Plane) {
-        add(Physics::PlaneCollider{{}, glm::vec3(0.0f, 1.0f, 0.0f), 0.0f});
+        add(Physics::PlaneCollider{{}, planeNormal, 0.0f});
     } else if (kind == PrimitiveKind::Cube) {
         add(Physics::AABBCollider{{}, glm::vec3(0.5f)});
         add(Physics::RigidBody{});
