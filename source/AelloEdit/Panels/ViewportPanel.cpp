@@ -14,17 +14,27 @@
 
 #include <Aello/Camera/ICamera.hpp>
 #include <Aello/Camera/OrbitCameraController.hpp>
+#include <Aello/ECS/Registry.hpp>
+#include <Aello/ECS/Transform.hpp>
 #include <Aello/Platform/Vulkan/VulkanTexture.hpp>
 #include <Aello/Renderer/IRenderTarget.hpp>
 #include <Aello_GUI/Core/ImGuiLayer.hpp>
 
 #include <imgui.h>
 
+#include <ImGuizmo.h>
+
 #include <backends/imgui_impl_vulkan.h>
 
 #include <GLFW/glfw3.h>
 
 #include <glm/glm.hpp>
+#include <glm/gtc/matrix_transform.hpp>
+#include <glm/gtc/quaternion.hpp>
+#include <glm/gtc/type_ptr.hpp>
+
+#include <cmath>
+#include <utility>
 
 namespace {
 
@@ -38,6 +48,12 @@ const GizmoAxisLabel cGizmoAxisLabels[6] = {
     {{1.0f, 0.0f, 0.0f}, "X"},   {{-1.0f, 0.0f, 0.0f}, "-X"}, {{0.0f, 1.0f, 0.0f}, "Y"},
     {{0.0f, -1.0f, 0.0f}, "-Y"}, {{0.0f, 0.0f, 1.0f}, "Z"},   {{0.0f, 0.0f, -1.0f}, "-Z"},
 };
+
+/// @brief Screen pixel -> the [-1,1] NDC the picking/label math expects (x
+///        right, y down - the same mapping drawGizmoLabels() forward-projects)
+std::pair<float, float> screenToNdc(const ImVec2& screen, const ImVec2& imagePos, const ImVec2& imageSize) {
+    return {(screen.x - imagePos.x) / imageSize.x * 2.0f - 1.0f, (screen.y - imagePos.y) / imageSize.y * 2.0f - 1.0f};
+}
 
 } // namespace
 
@@ -79,8 +95,85 @@ void ViewportPanel::drawGizmoLabels(const ImVec2& imagePos, const ImVec2& imageS
     ImGui::PopFont();
 }
 
+void ViewportPanel::drawHoverHighlight(const ImVec2& imagePos, const ImVec2& imageSize) {
+    if (mDragging || mPanning || ImGuizmo::IsOver() || ImGuizmo::IsUsing()) return;
+    if (not ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows)) return;
+
+    ICamera* camera = mScene->getCamera();
+    if (not camera) return;
+
+    ImVec2 mouse = ImGui::GetIO().MousePos;
+    if (mouse.x < imagePos.x || mouse.x > imagePos.x + imageSize.x || mouse.y < imagePos.y ||
+        mouse.y > imagePos.y + imageSize.y)
+        return;
+
+    auto [ndcX, ndcY] = screenToNdc(mouse, imagePos, imageSize);
+    auto hit = mScene->pickEntityAtNdc(ndcX, ndcY);
+    if (not hit) return;
+    if (mScene->getSelectedEntity() == hit->entity) return; // already shown as the selection
+
+    glm::mat4 viewProj = camera->getProjectionMatrix() * camera->getViewMatrix();
+    glm::vec4 centreClip = viewProj * glm::vec4(hit->center, 1.0f);
+    glm::vec4 edgeClip = viewProj * glm::vec4(hit->center + camera->getRight() * hit->radius, 1.0f);
+    if (centreClip.w <= 0.0f || edgeClip.w <= 0.0f) return;
+
+    auto toScreen = [&](const glm::vec4& clip) {
+        return ImVec2(imagePos.x + ((clip.x / clip.w) * 0.5f + 0.5f) * imageSize.x,
+                      imagePos.y + ((clip.y / clip.w) * 0.5f + 0.5f) * imageSize.y);
+    };
+    ImVec2 centre = toScreen(centreClip);
+    ImVec2 edge = toScreen(edgeClip);
+    float screenRadius =
+        std::sqrt((edge.x - centre.x) * (edge.x - centre.x) + (edge.y - centre.y) * (edge.y - centre.y));
+
+    ImGui::GetWindowDrawList()->AddCircle(centre, screenRadius, IM_COL32(255, 200, 60, 220), 32, 2.0f);
+}
+
+void ViewportPanel::drawManipulator(const ImVec2& imagePos, const ImVec2& imageSize) {
+    using GizmoMode = SceneViewportLayer::GizmoMode;
+    GizmoMode mode = mScene->getGizmoMode();
+    if (mode == GizmoMode::None) return;
+
+    auto selected = mScene->getSelectedEntity();
+    ICamera* camera = mScene->getCamera();
+    if (not selected || not camera) return;
+
+    Transform* transform = mScene->getRegistry().tryGet<Transform>(*selected);
+    if (not transform) return;
+
+    auto glProjection = mScene->getGizmoGlProjection(imageSize.x / imageSize.y);
+    if (not glProjection) return;
+
+    ImGuizmo::SetOrthographic(false);
+    ImGuizmo::SetDrawlist();
+    ImGuizmo::SetRect(imagePos.x, imagePos.y, imageSize.x, imageSize.y);
+
+    glm::mat4 view = camera->getViewMatrix();
+    glm::mat4 model = glm::translate(glm::mat4(1.0f), transform->position) * glm::mat4_cast(transform->orientation) *
+                      glm::scale(glm::mat4(1.0f), transform->scale);
+
+    ImGuizmo::OPERATION op = ImGuizmo::TRANSLATE;
+    if (mode == GizmoMode::Rotate)
+        op = ImGuizmo::ROTATE;
+    else if (mode == GizmoMode::Scale)
+        op = ImGuizmo::SCALE;
+
+    if (ImGuizmo::Manipulate(glm::value_ptr(view), glm::value_ptr(*glProjection), op, ImGuizmo::LOCAL,
+                             glm::value_ptr(model)) &&
+        ImGuizmo::IsUsing()) {
+        glm::vec3 scale(glm::length(glm::vec3(model[0])), glm::length(glm::vec3(model[1])),
+                        glm::length(glm::vec3(model[2])));
+        glm::mat3 rotation(glm::vec3(model[0]) / scale.x, glm::vec3(model[1]) / scale.y, glm::vec3(model[2]) / scale.z);
+        transform->position = glm::vec3(model[3]);
+        transform->orientation = glm::quat_cast(rotation);
+        transform->scale = scale;
+        mScene->applyTransformEdit(*selected);
+    }
+}
+
 void ViewportPanel::draw() {
     ImGui::Begin("Viewport", nullptr, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
+    ImGuizmo::BeginFrame();
 
     if (not mScene || not mScene->hasWorldOpen()) {
         ImGui::TextDisabled("No world open - File > Open World or Entity...");
@@ -103,12 +196,6 @@ void ViewportPanel::draw() {
         mBoundTarget = target;
     }
 
-    // Letterboxed to fit the dockable panel's own current size while
-    // preserving the render target's own fixed aspect ratio - the render
-    // target itself has no in-place resize (see SceneViewportLayer's own doc
-    // comment), so filling the whole panel unconditionally would stretch/
-    // distort the image; this keeps it an undistorted "view window" instead,
-    // at the cost of (up to) a pair of empty bars along one axis.
     ImVec2 avail = ImGui::GetContentRegionAvail();
     avail.x = std::max(avail.x, 1.0f);
     avail.y = std::max(avail.y, 1.0f);
@@ -116,9 +203,9 @@ void ViewportPanel::draw() {
     float targetAspect = mScene->getAspectRatio();
     ImVec2 imageSize = avail;
     if (avail.x / avail.y > targetAspect) {
-        imageSize.x = avail.y * targetAspect; // panel proportionally wider - bars left/right
+        imageSize.x = avail.y * targetAspect;
     } else {
-        imageSize.y = avail.x / targetAspect; // panel proportionally taller - bars top/bottom
+        imageSize.y = avail.x / targetAspect;
     }
 
     ImVec2 origin = ImGui::GetCursorScreenPos();
@@ -127,25 +214,38 @@ void ViewportPanel::draw() {
     ImGui::Image(reinterpret_cast<ImTextureID>(mTextureId), imageSize);
 
     drawGizmoLabels(imagePos, imageSize);
+    drawManipulator(imagePos, imageSize);
+    drawHoverHighlight(imagePos, imageSize);
 
     ImGui::SetCursorScreenPos(imagePos);
-    // Lets the Reset View button (drawn afterward, on top) correctly win
-    // hover/clicks in its own sub-region instead of this InvisibleButton -
-    // otherwise a click on the button also registered as an orbit-drag-start,
-    // since IsItemHovered()/IsMouseClicked() below would both see it too.
     ImGui::SetNextItemAllowOverlap();
     ImGui::InvisibleButton("##ViewportInput", imageSize);
     bool hovered = ImGui::IsItemHovered();
     ImGuiIO& io = ImGui::GetIO();
     OrbitCameraController& orbit = mScene->getOrbitController();
 
-    if (hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
+    bool gizmoBusy = ImGuizmo::IsOver() || ImGuizmo::IsUsing();
+
+    if (hovered && not gizmoBusy && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
         mDragging = true;
+        mLeftDownX = io.MousePos.x;
+        mLeftDownY = io.MousePos.y;
         orbit.onMouseButton(GLFW_MOUSE_BUTTON_LEFT, GLFW_PRESS);
     }
     if (mDragging && ImGui::IsMouseReleased(ImGuiMouseButton_Left)) {
         mDragging = false;
         orbit.onMouseButton(GLFW_MOUSE_BUTTON_LEFT, GLFW_RELEASE);
+        // A left press+release that barely moved is a select-click, not an orbit.
+        float dragDist = std::abs(io.MousePos.x - mLeftDownX) + std::abs(io.MousePos.y - mLeftDownY);
+        if (dragDist < 3.0f && not gizmoBusy) {
+            auto [ndcX, ndcY] = screenToNdc(io.MousePos, imagePos, imageSize);
+            auto hit = mScene->pickEntityAtNdc(ndcX, ndcY);
+            if (hit)
+                mScene->select(hit->entity);
+            else
+                mScene->clearSelection();
+            if (mOnEntitySelected) mOnEntitySelected();
+        }
     }
     if (mDragging) orbit.onMouseMove(io.MouseDelta.x, io.MouseDelta.y);
 
@@ -163,11 +263,6 @@ void ViewportPanel::draw() {
 
     if (hovered && io.MouseWheel != 0.0f) orbit.onMouseScroll(io.MouseWheel);
 
-    // Overlay controls, drawn on top of the image via cursor repositioning -
-    // Reset View is the one "tool button" this gets for now; Select/Pan/Zoom
-    // as distinct explicit tool modes (vs. always-on left-drag-orbit/right-
-    // drag-pan/scroll-zoom, already working above) is a reasonable next step,
-    // not attempted in this pass.
     ImGui::SetCursorScreenPos(ImVec2(imagePos.x + 6.0f, imagePos.y + 6.0f));
     if (ImGui::Button("Reset View")) {
         orbit.setTarget(glm::vec3(0.0f));

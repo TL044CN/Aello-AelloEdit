@@ -12,7 +12,9 @@
 
 #include <vulkan/vulkan.h>
 
+#include <functional>
 #include <memory>
+#include <utility>
 
 struct ImVec2;
 
@@ -44,6 +46,13 @@ private:
     std::shared_ptr<IRenderTarget> mBoundTarget; ///< Which target mTextureId is currently registered for
     bool mDragging = false;
     bool mPanning = false;
+    float mLeftDownX = 0.0f; ///< Screen pos of the last left-press, to tell a click from an orbit drag
+    float mLeftDownY = 0.0f;
+
+    /// @brief Fired when a viewport click changes the selection - wired by
+    ///        ChromeLayer to switch its left panel back to Entity mode, same as
+    ///        ScenePanel's own selection callback
+    std::function<void()> mOnEntitySelected;
 
     /// @brief Project the gizmo's 6 face centers into this frame's screen
     ///        space and draw an axis-name label ("X"/"-X"/"Y"/"-Y"/"Z"/"-Z")
@@ -53,10 +62,24 @@ private:
     /// @param imageSize Size of the rendered image, in the same coordinates
     void drawGizmoLabels(const ImVec2& imagePos, const ImVec2& imageSize);
 
+    /// @brief If the cursor is over an entity (and not orbiting / using the
+    ///        gizmo / already its selection), outline it with a screen-space
+    ///        circle so it's clear what a click would select
+    void drawHoverHighlight(const ImVec2& imagePos, const ImVec2& imageSize);
+
+    /// @brief Run ImGuizmo for the selected entity in the current tool mode and
+    ///        write any drag back through SceneViewportLayer::applyTransformEdit
+    void drawManipulator(const ImVec2& imagePos, const ImVec2& imageSize);
+
 public:
     /// @param scene The scene to display the render target/orbit camera of
     void setScene(SceneViewportLayer* scene) {
         mScene = scene;
+    }
+
+    /// @brief Set the callback fired when a viewport click changes the selection
+    void setOnEntitySelected(std::function<void()> callback) {
+        mOnEntitySelected = std::move(callback);
     }
 
     /// @param imguiLayer Where the gizmo's axis-name-label font comes from -

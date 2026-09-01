@@ -48,8 +48,6 @@ void ShaderEditorPanel::openFromCompiledPath(const std::filesystem::path& spvPat
         }
     }
 
-    // Nothing found at all - create it, rather than leaving the editor empty
-    // for a material that references a shader path with no source anywhere.
     std::string lowerStem = stem;
     std::transform(lowerStem.begin(), lowerStem.end(), lowerStem.begin(), [](unsigned char c) {
         return std::tolower(c);

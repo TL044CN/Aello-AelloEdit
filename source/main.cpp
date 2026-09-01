@@ -45,10 +45,6 @@ void MyApp::onInit() {
     auto& materialPreviewRef = *materialPreview;
     pushLayer(std::move(materialPreview), Aello::LayerPurpose::Game);
 
-    // Constructed (not pushed) here, ahead of ChromeLayer, purely so ChromeLayer
-    // can hold a live reference for its own viewport gizmo labels - it must
-    // still be *pushed* last (see ImGuiLayer's own doc comment on why), which
-    // this preserves below.
     auto imguiLayer =
         std::make_unique<Aello::GUI::ImGuiLayer>(*mWindow, std::vector<std::filesystem::path>{"fonts/DejaVuSans.ttf"});
     auto& imguiLayerRef = *imguiLayer;

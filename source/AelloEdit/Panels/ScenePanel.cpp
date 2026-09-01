@@ -105,6 +105,14 @@ void ScenePanel::draw() {
         if (mOnEntitySelected) mOnEntitySelected();
     }
     ImGui::SameLine();
+    if (ImGui::Button("Add Primitive")) ImGui::OpenPopup("AddPrimitivePopup");
+    if (ImGui::BeginPopup("AddPrimitivePopup")) {
+        if (ImGui::MenuItem("Plane") && mOnAddPrimitive) mOnAddPrimitive(PrimitiveKind::Plane);
+        if (ImGui::MenuItem("Cube") && mOnAddPrimitive) mOnAddPrimitive(PrimitiveKind::Cube);
+        if (ImGui::MenuItem("Sphere") && mOnAddPrimitive) mOnAddPrimitive(PrimitiveKind::Sphere);
+        ImGui::EndPopup();
+    }
+    ImGui::SameLine();
     ImGui::BeginDisabled(not mScene->isDirty());
     if (ImGui::Button("Save")) mScene->save();
     ImGui::EndDisabled();
@@ -115,8 +123,6 @@ void ScenePanel::draw() {
     if (ImGui::Button("Delete") && selected) mScene->deleteEntity(*selected);
     ImGui::EndDisabled();
 
-    // "To Prefab" only makes sense for a live inline placement - a placement
-    // that already references a prefab has nothing to extract.
     WorldEntityPlacement* placement = selected ? mScene->getPlacement(*selected) : nullptr;
     bool canConvert = placement && not placement->prefabPath;
     ImGui::SameLine();

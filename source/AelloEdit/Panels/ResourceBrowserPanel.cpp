@@ -12,6 +12,7 @@
 #include "AelloEdit/Panels/ResourceBrowserPanel.hpp"
 
 #include "AelloEdit/FileDialog.hpp"
+#include "AelloEdit/MaterialScaffold.hpp"
 #include "AelloEdit/ProjectLayout.hpp"
 #include "AelloEdit/Panels/ShaderPickerModal.hpp"
 #include "AelloEdit/ShaderCompiler.hpp"
@@ -86,18 +87,7 @@ void ResourceBrowserPanel::openProjectDirectory(const std::filesystem::path& dir
     mProjectDir = dir;
     mResourceManager.scanDirectory(dir);
 
-    // GPU-native texture cache: PNG/JPEG textures loaded from here on are
-    // transparently transcoded to BC7 .ktx2 under this hidden folder (ignored
-    // by version control) and loaded from there afterwards.
     mResourceManager.setTextureCacheDirectory(dir / ".aello_cache" / "textures");
-
-    // An asset already loaded (via a Load button below) that's then edited on disk -
-    // outside AelloEdit, e.g. in an image editor - re-reads on its own from here on
-    // (Aello::Application::run() already polls checkForChanges() every frame and
-    // dispatches AssetReloadedEvent to every layer's onAssetReloaded() - see
-    // ChromeLayer's own override, which calls onAssetReloaded() above). Note this is
-    // NOT wired via ResourceManager::setEventCallback() directly - Application::run()
-    // overwrites that with its own dispatcher immediately after onInit() returns.
     mResourceManager.setHotReloadEnabled(true);
 
     refresh();
@@ -116,9 +106,6 @@ void ResourceBrowserPanel::registerAssetIds() {
 }
 
 void ResourceBrowserPanel::rebuildRows() {
-    // Keep friendly ids in sync with disk on every refresh (cheap - a few small
-    // directory walks - and refresh() only fires on real disk changes or user
-    // actions, not per frame).
     registerAssetIds();
 
     struct Pending {
@@ -129,7 +116,6 @@ void ResourceBrowserPanel::rebuildRows() {
     Aello::GUI::DebugPreviewAtlas debugAtlas;
     auto iconPx = static_cast<uint32_t>(ceIconSize);
 
-    // --- Materials: baked lit sphere, shaded by the material's own albedo/roughness/metallic/emissive.
     std::vector<Pending> materialPending;
     for (const auto& material : mResourceManager.getLoaded<IMaterialAsset>()) {
         std::string key = "material:" + material->getPath().string();
@@ -140,19 +126,17 @@ void ResourceBrowserPanel::rebuildRows() {
         debugAtlas.addSource(key, tex, glm::uvec2(iconPx, iconPx));
         materialPending.push_back(Pending{
             key,
-            Row{material->getPath().filename().string(), IconKind::Material, true, true, {}, material->getPath()}});
+            Row{material->getPath().filename().string(), IconKind::Material, true, true,{}, material->getPath()}});
     }
 
-    // --- Plain textures as textured quads.
     std::vector<Pending> texturePending;
     for (const auto& texture : mResourceManager.getLoaded<ITextureAsset>()) {
         std::string key = "texture:" + texture->getPath().string();
         debugAtlas.addSource(key, texture, glm::uvec2(iconPx, iconPx));
         texturePending.push_back(Pending{
-            key, Row{texture->getPath().filename().string(), IconKind::Texture, true, true, {}, texture->getPath()}});
+            key, Row{texture->getPath().filename().string(), IconKind::Texture, true, true,{}, texture->getPath()}});
     }
 
-    // --- Atlas manifests: the whole packed canvas, on their own tab.
     std::vector<Pending> atlasPending;
     for (const auto& atlas : mResourceManager.getLoaded<ITextureAtlasAsset>()) {
         std::string key = "atlas:" + atlas->getPath().string();
@@ -161,10 +145,9 @@ void ResourceBrowserPanel::rebuildRows() {
                                             *atlas->getPixels(), mResourceManager.getImageDecoders());
         debugAtlas.addSource(key, wholeCanvas, glm::uvec2(iconPx, iconPx));
         atlasPending.push_back(Pending{
-            key, Row{atlas->getPath().filename().string(), IconKind::Texture, true, true, {}, atlas->getPath()}});
+            key, Row{atlas->getPath().filename().string(), IconKind::Texture, true, true,{}, atlas->getPath()}});
     }
 
-    // --- Fonts: the font's own real "Aa" glyphs.
     std::vector<Pending> fontPending;
     for (const auto& font : mResourceManager.getLoaded<IFontAsset>()) {
         std::string key = "font:" + font->getPath().string();
@@ -173,24 +156,22 @@ void ResourceBrowserPanel::rebuildRows() {
                                                    mResourceManager.getImageDecoders());
         debugAtlas.addSource(key, tex, glm::uvec2(iconPx, iconPx));
         fontPending.push_back(
-            Pending{key, Row{font->getPath().filename().string(), IconKind::Font, true, true, {}, font->getPath()}});
+            Pending{key, Row{font->getPath().filename().string(), IconKind::Font, true, true,{}, font->getPath()}});
     }
 
-    // --- Meshes/Entities/Sounds: no useful single-image preview - always the
-    //     generic per-kind icon, loaded or not (see PreviewIcons.hpp).
     std::vector<Row> meshRows;
     for (const auto& mesh : mResourceManager.getLoaded<IMeshAsset>())
-        meshRows.push_back(Row{mesh->getPath().filename().string(), IconKind::Mesh, true, false, {}, mesh->getPath()});
+        meshRows.push_back(Row{mesh->getPath().filename().string(), IconKind::Mesh, true, false,{}, mesh->getPath()});
 
     std::vector<Row> entityRows;
     for (const auto& entity : mResourceManager.getLoaded<IEntityAsset>())
         entityRows.push_back(
-            Row{entity->getPath().filename().string(), IconKind::Entity, true, false, {}, entity->getPath()});
+            Row{entity->getPath().filename().string(), IconKind::Entity, true, false,{}, entity->getPath()});
 
     std::vector<Row> soundRows;
     for (const auto& audio : mResourceManager.getLoaded<IAudioAsset>())
         soundRows.push_back(
-            Row{audio->getPath().filename().string(), IconKind::Sound, true, false, {}, audio->getPath()});
+            Row{audio->getPath().filename().string(), IconKind::Sound, true, false,{}, audio->getPath()});
 
     Aello::GUI::DebugPreviewAtlasHandle newHandle = debugAtlas.build(mRenderer);
 
@@ -202,7 +183,7 @@ void ResourceBrowserPanel::rebuildRows() {
             rows.push_back(std::move(p.row));
         }
         return rows;
-    };
+        };
 
     mMaterialRows = toRows(std::move(materialPending));
     mTextureRows = toRows(std::move(texturePending));
@@ -212,8 +193,6 @@ void ResourceBrowserPanel::rebuildRows() {
     mEntityRows = std::move(entityRows);
     mSoundRows = std::move(soundRows);
 
-    // The previous atlas texture (if any) is only safe to drop from ImGui's Vulkan
-    // backend once a NEW one has replaced it here - reset so draw() re-registers it.
     if (mAtlasTextureId != VK_NULL_HANDLE) {
         ImGui_ImplVulkan_RemoveTexture(mAtlasTextureId);
         mAtlasTextureId = VK_NULL_HANDLE;
@@ -225,30 +204,22 @@ void ResourceBrowserPanel::rebuildRows() {
         return;
     }
 
-    // --- Shaders: not ResourceManager-tracked assets at all (IRenderer caches
-    //     shaders directly by path, keyed outside the IAsset system) - so this
-    //     is a pure filesystem walk of the project's shaders/ directory, no
-    //     loaded/unloaded distinction (every row shows the generic icon and is
-    //     immediately clickable to open for editing).
     mShaderRows.clear();
     auto shaderMatch = [](const auto& p) {
         std::string ext = lowerExtension(p);
         return ext == ".hlsl" || ext == ".vert" || ext == ".frag" || ext == ".geom" || ext == ".comp" || ext == ".glsl";
-    };
+        };
     for (const auto& file : filesUnder(mProjectDir / "shaders", shaderMatch)) {
-        mShaderRows.push_back(Row{file.filename().string(), IconKind::Shader, true, false, {}, file});
+        mShaderRows.push_back(Row{file.filename().string(), IconKind::Shader, true, false,{}, file});
     }
 
-    // --- Append "found on disk, not yet loaded" rows - a generic icon each, with
-    //     a Load button, discovered by walking this project's own conventional
-    //     materials/textures/atlases/models/entities/fonts/audio subdirectories.
     auto appendUnloaded = [](std::vector<Row>& rows, const std::vector<std::filesystem::path>& files,
                              const std::unordered_set<std::string>& loadedNames, IconKind kind) {
-        for (const auto& file : files) {
-            if (loadedNames.contains(file.filename().string())) continue;
-            rows.push_back(Row{file.filename().string(), kind, false, false, {}, file});
-        }
-    };
+                                 for (const auto& file : files) {
+                                     if (loadedNames.contains(file.filename().string())) continue;
+                                     rows.push_back(Row{file.filename().string(), kind, false, false,{}, file});
+                                 }
+        };
 
     appendUnloaded(mMaterialRows,
                    filesUnder(mProjectDir / "materials",
@@ -260,7 +231,7 @@ void ResourceBrowserPanel::rebuildRows() {
     auto textureMatch = [](const auto& p) {
         std::string ext = lowerExtension(p);
         return ext == ".png" || ext == ".jpg" || ext == ".jpeg";
-    };
+        };
     std::unordered_set<std::string> loadedTextureNames = loadedFilenames(mResourceManager.getLoaded<ITextureAsset>());
     appendUnloaded(mTextureRows, filesUnder(mProjectDir / "textures", textureMatch), loadedTextureNames,
                    IconKind::Texture);
@@ -319,54 +290,14 @@ void ResourceBrowserPanel::drawNewMaterialModal() {
 
         if (ImGui::Button("Create") || confirmed) {
             std::string name = mNewMaterialNameInput.data();
+            if (name.ends_with(".xml")) name.resize(name.size() - 4);
             if (not name.empty()) {
-                std::string materialFileName = name.ends_with(".xml") ? name : name + ".xml";
-                std::filesystem::path path = mProjectDir / "materials" / materialFileName;
                 try {
-                    std::filesystem::create_directories(path.parent_path());
-
-                    // A brand-new project has no shaders of its own yet - generate a
-                    // real, dedicated, immediately-editable starter vertex/fragment
-                    // pair for this material (see ShaderTemplates.hpp) rather than
-                    // referencing a path (e.g. "shaders/lit_vert.spv") that may not
-                    // exist, and compile them right away so the material is usable
-                    // as soon as it's created.
-                    std::filesystem::path shadersDir = mProjectDir / "shaders";
-                    std::filesystem::create_directories(shadersDir);
-
-                    std::filesystem::path vertSource = shadersDir / (name + "_vert.hlsl");
-                    std::filesystem::path fragSource = shadersDir / (name + "_frag.hlsl");
-                    std::ofstream(vertSource, std::ios::binary | std::ios::trunc)
-                        << ShaderTemplates::ceStarterVertexShader;
-                    std::ofstream(fragSource, std::ios::binary | std::ios::trunc)
-                        << ShaderTemplates::ceStarterFragmentShader;
-
-                    std::filesystem::path vertSpv = vertSource;
-                    vertSpv.replace_extension(".spv");
-                    std::filesystem::path fragSpv = fragSource;
-                    fragSpv.replace_extension(".spv");
-
-                    ShaderCompiler::Result vertResult = ShaderCompiler::compile(vertSource, vertSpv);
-                    if (not vertResult.success) {
-                        AELLO_LOG_WARNING("ResourceBrowserPanel", "Starter vertex shader for {} failed to compile: {}",
-                                          name, vertResult.log);
-                    }
-                    ShaderCompiler::Result fragResult = ShaderCompiler::compile(fragSource, fragSpv);
-                    if (not fragResult.success) {
-                        AELLO_LOG_WARNING("ResourceBrowserPanel",
-                                          "Starter fragment shader for {} failed to compile: {}", name, fragResult.log);
-                    }
-
-                    MaterialData defaultData;
-                    defaultData.vertexShader = (std::filesystem::path("shaders") / vertSpv.filename()).string();
-                    defaultData.fragmentShader = (std::filesystem::path("shaders") / fragSpv.filename()).string();
-                    IMaterialAsset::writeNewFile(path, defaultData);
-                    mResourceManager.load<IMaterialAsset>(path);
+                    createStarterMaterial(mProjectDir, name, mResourceManager);
                     refresh();
                     ImGui::CloseCurrentPopup();
                 } catch (const std::exception& e) {
-                    AELLO_LOG_WARNING("ResourceBrowserPanel", "Failed to create material {}: {}", path.string(),
-                                      e.what());
+                    AELLO_LOG_WARNING("ResourceBrowserPanel", "Failed to create material {}: {}", name, e.what());
                 }
             }
         }
@@ -382,8 +313,6 @@ void ResourceBrowserPanel::drawImportMtlButton() {
     FileDialog::requestPickOpenFile("Import .mtl", {"*.mtl"}, [this](std::optional<std::filesystem::path> picked) {
         if (not picked) return;
         try {
-            // Load in place so map_Kd/map_Ke resolve next to the .mtl, then
-            // convert to a standalone <Material> XML in this project.
             auto mtl = mResourceManager.load<IMaterialAsset>(*picked);
             MaterialData data = *mtl->getData();
 
@@ -462,9 +391,6 @@ void ResourceBrowserPanel::importFile(const std::string& dialogTitle, const std:
             std::filesystem::path dest = destDir / picked->filename();
             try {
                 std::filesystem::create_directories(destDir);
-                // The pick may already be the project file itself (e.g. "New
-                // Atlas" on a texture that's already under textures/) - reuse it
-                // in place rather than copy_file() erroring on same-file copy.
                 std::error_code ec;
                 bool alreadyInProject = std::filesystem::exists(dest) && std::filesystem::equivalent(*picked, dest, ec);
                 if (not alreadyInProject) {
@@ -485,14 +411,9 @@ bool ResourceBrowserPanel::drawRow(Row& row, int& column, int columns,
 
     ImVec2 iconMin = ImGui::GetCursorScreenPos();
     ImVec2 iconMax(iconMin.x + ceIconSize, iconMin.y + ceIconSize);
-    // InvisibleButton (not Dummy) so a row's icon is both clickable and
-    // hoverable/right-clickable - see the click/hover/context-menu handling below.
     bool iconClicked = ImGui::InvisibleButton("##icon", ImVec2(ceIconSize, ceIconSize));
     bool iconHovered = ImGui::IsItemHovered();
 
-    // mAtlasTextureId only names a valid registered descriptor set for a row that
-    // actually got packed (hasThumbnail) - drawing Image() against it otherwise
-    // would sample an unregistered/null texture ID and hard-fail Vulkan validation.
     if (row.loaded && row.hasThumbnail && mAtlasTextureId != VK_NULL_HANDLE) {
         ImVec2 uv0(row.uv.offset.x, row.uv.offset.y);
         ImVec2 uv1(row.uv.offset.x + row.uv.scale.x, row.uv.offset.y + row.uv.scale.y);
@@ -514,9 +435,6 @@ bool ResourceBrowserPanel::drawRow(Row& row, int& column, int columns,
             if (ImGui::MenuItem("Place in Scene")) mOnPlaceEntityRequested(row.path);
             ImGui::Separator();
         }
-        // Textures and atlases share IconKind::Texture - tell them apart by the
-        // manifest .xml extension. A plain image can seed a new atlas; an atlas
-        // manifest can be reopened for editing.
         if (row.kind == IconKind::Texture && row.loaded && row.path.extension() != ".xml" && mOnNewAtlasRequested) {
             if (ImGui::MenuItem("New Atlas from this Texture")) mOnNewAtlasRequested(row.path);
             ImGui::Separator();
@@ -541,9 +459,6 @@ bool ResourceBrowserPanel::drawRow(Row& row, int& column, int columns,
         }
 
         if (ImGui::MenuItem("Delete", nullptr, false, not row.path.empty())) {
-            // A loaded asset is first evicted from the ResourceManager (any live
-            // shared_ptr a renderable holds keeps it alive until released - see
-            // ResourceManager::unload()); then the file itself is removed.
             if (row.loaded) mResourceManager.unload(AssetId{row.path});
             std::error_code ec;
             std::filesystem::remove(row.path, ec);
@@ -609,9 +524,6 @@ void ResourceBrowserPanel::drawTab(const char* title, std::vector<Row>& rows,
         int columns = std::max(1, static_cast<int>(availWidth / ceCellSize));
         int column = 0;
         for (size_t i = 0; i < rows.size(); ++i) {
-            // A Load click's refresh() rebuilds `rows` (mMaterialRows/mTextureRows/...)
-            // in place mid-loop - stop this frame's iteration right there rather than
-            // keep indexing into content that just changed out from under it.
             if (drawRow(rows[i], column, columns, load)) break;
         }
         if (column != 0) ImGui::NewLine();
@@ -621,9 +533,6 @@ void ResourceBrowserPanel::drawTab(const char* title, std::vector<Row>& rows,
 }
 
 void ResourceBrowserPanel::draw() {
-    // Lazy (re-)registration: either the very first draw() (mAtlasHandle starts empty
-    // but valid - an empty atlas), or the atlas was just rebuilt by refresh() and the
-    // previous registration was already torn down there.
     if (mAtlasTextureId == VK_NULL_HANDLE && mAtlasHandle.texture) {
         auto& vulkanTexture = dynamic_cast<VulkanTexture&>(*mAtlasHandle.texture);
         mAtlasTextureId = ImGui_ImplVulkan_AddTexture(vulkanTexture.getSampler(), vulkanTexture.getImageView(),

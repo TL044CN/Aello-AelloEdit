@@ -49,6 +49,11 @@ file(GLOB_RECURSE SOURCES "source/*.cpp")
 add_executable(Aello_Edit ${SOURCES})
 target_link_libraries(Aello_Edit PUBLIC Aello::Aello Aello::GUI Aello::Physics)
 
+# ImGuizmo - the in-viewport translate/rotate/scale manipulator. Two files, both
+# depending only on imgui.h + imgui_internal.h, which Aello::GUI already exports.
+target_sources(Aello_Edit PRIVATE submodules/ImGuizmo/src/ImGuizmo.cpp)
+target_include_directories(Aello_Edit PRIVATE submodules/ImGuizmo/src)
+
 set(AELLO_EDIT_LOCAL_RPATH_ORIGIN "$ORIGIN")
 if(APPLE)
     set(AELLO_EDIT_LOCAL_RPATH_ORIGIN "@loader_path")

@@ -99,8 +99,6 @@ void WorldsPanel::draw() {
 
         ImVec2 iconMin = ImGui::GetCursorScreenPos();
         ImVec2 iconMax(iconMin.x + ceIconSize, iconMin.y + ceIconSize);
-        // InvisibleButton (not Dummy) so the icon is right-clickable for the
-        // Delete context menu - same pattern as ResourceBrowserPanel::drawRow().
         ImGui::InvisibleButton("##icon", ImVec2(ceIconSize, ceIconSize));
         drawGenericIcon(*ImGui::GetWindowDrawList(), iconMin, iconMax, IconKind::World);
 
@@ -143,9 +141,6 @@ void WorldsPanel::draw() {
             column = 0;
     };
 
-    // Both loops iterate a copy - a Load or Delete click's refresh() rebuilds
-    // mLoadedRows/mUnloadedRows mid-iteration, and drawRow keeps touching its
-    // `row` afterwards.
     ImGui::SeparatorText("Loaded");
     if (mLoadedRows.empty()) {
         ImGui::TextDisabled("(none loaded)");

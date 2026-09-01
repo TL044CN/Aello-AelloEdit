@@ -11,13 +11,16 @@
  */
 #include "AelloEdit/SceneViewportLayer.hpp"
 
+#include "AelloEdit/MaterialScaffold.hpp"
 #include "AelloEdit/ProjectLayout.hpp"
 
+#include <Aello/Camera/ICamera.hpp>
 #include <Aello/Camera/OrbitCameraController.hpp>
 #include <Aello/Core/Id.hpp>
 #include <Aello/Core/Logger.hpp>
 #include <Aello/ECS/Transform.hpp>
 #include <Aello/Platform/Vulkan/VulkanPerspectiveCamera.hpp>
+#include <Aello/Renderer/BoundingSphere.hpp>
 #include <Aello/Renderer/IPipeline.hpp>
 #include <Aello/Renderer/IRenderTarget.hpp>
 #include <Aello/Renderer/IRenderer.hpp>
@@ -36,8 +39,14 @@
 #include <Aello/Serialization/ComponentRegistry.hpp>
 #include <Aello/World/IEntityAsset.hpp>
 
-#include <glm/glm.hpp>
+#include <Aello_Physics/Components/Colliders.hpp>
+#include <Aello_Physics/Components/RigidBody.hpp>
 
+#include <glm/glm.hpp>
+#include <glm/gtc/matrix_transform.hpp>
+
+#include <algorithm>
+#include <cmath>
 #include <exception>
 
 namespace Aello::Edit {
@@ -50,6 +59,7 @@ void SceneViewportLayer::onAttach(IRenderer& renderer) {
 
     float aspect = static_cast<float>(mWidthPx) / static_cast<float>(mHeightPx);
     auto camera = std::make_shared<VulkanPerspectiveCamera>(50.0f, aspect, 0.05f, 200.0f);
+    mPerspectiveCamera = camera.get();
 
     auto controller = std::make_unique<OrbitCameraController>(camera, glm::vec3(0.0f), 8.0f, 0.0f, glm::radians(20.0f));
     mOrbitController = controller.get();
@@ -84,9 +94,6 @@ void SceneViewportLayer::onAttach(IRenderer& renderer) {
     mGizmo = std::make_unique<RGizmoCube>(mGizmoPipeline->getDescriptor(), ceGizmoSizeUnits);
     mGizmo->onInit(renderer);
 
-    // Light gizmos reuse the gizmo shaders (per-vertex colour, flat unlit) but as
-    // a LineList - depth-tested so they read correctly against scene geometry,
-    // no depth write / alpha blend so overlapping wire strokes stay readable.
     PipelineDesc lightGizmoPipelineDesc = PipelineDesc{}
                                               .withShader(gizmoVertexShader)
                                               .withShader(gizmoFragmentShader)
@@ -147,9 +154,6 @@ void SceneViewportLayer::onUpdate(float deltaTime, IRenderer& renderer) {
         std::vector<Entity> deletes = std::move(mPendingDeletes);
         mPendingRebuilds.clear();
         mPendingDeletes.clear();
-        // A rebuild/teardown destroys renderable pipeline/textures/descriptor
-        // sets; the previous frame's command buffer may still reference them on
-        // the GPU. An editor can afford the stall to do this safely.
         renderer.waitIdle();
         if (mPendingClose) {
             mPendingClose = false;
@@ -167,6 +171,12 @@ void SceneViewportLayer::onUpdate(float deltaTime, IRenderer& renderer) {
     if (mGizmo && getCamera()) mGizmo->updatePlacement(*getCamera());
 
     if (hasWorldOpen()) {
+        if (mPlayState == PlayState::Playing && mPhysics) {
+            mPhysics->step(std::min(deltaTime, 0.05f)); // clamp - no substepping
+            for (Entity entity : mLiveEntities)
+                syncTransformToRenderable(entity);
+            markLightsDirty();
+        }
         updateLightsFromRegistry(mRegistry);
         ensureViewportLighting();
         updateEntities(mRegistry, deltaTime);
@@ -198,9 +208,6 @@ void SceneViewportLayer::ensureViewportLighting() {
 void SceneViewportLayer::refreshLightGizmos(IRenderer& renderer) {
     if (not mLightGizmos) return;
 
-    // Cheap change signature: light count + each light's rounded position/range +
-    // the current selection. Regenerating the wireframe on every frame would
-    // churn a Vulkan buffer for no reason - a handful of lights barely moves.
     std::size_t signature = 1469598103934665603ull;
     auto mix = [&signature](float value) {
         signature ^= static_cast<std::size_t>(static_cast<long long>(value * 32.0f));
@@ -226,6 +233,9 @@ void SceneViewportLayer::refreshLightGizmos(IRenderer& renderer) {
         mix(l.outerConeAngle);
     });
     mRegistry.each<DirectionalLightComponent>([&](Entity e, DirectionalLightComponent&) {
+        mixEntity(e);
+    });
+    mRegistry.each<Transform>([&](Entity e, Transform&) {
         mixEntity(e);
     });
     if (mSelectedEntity) mix(static_cast<float>(mSelectedEntity->index + 1));
@@ -258,6 +268,9 @@ void SceneViewportLayer::openWorld(const std::filesystem::path& path) {
 
 void SceneViewportLayer::teardownOpenWorld(IRenderer& renderer) {
     if (not hasWorldOpen()) return;
+    mPlayState = PlayState::Stopped;
+    mPlaySnapshot.clear();
+    mPhysics.reset();
     destroyEntities(mRegistry, renderer);
     for (Entity entity : mLiveEntities) {
         if (mRegistry.isValid(entity)) mRegistry.destroy(entity);
@@ -270,6 +283,48 @@ void SceneViewportLayer::teardownOpenWorld(IRenderer& renderer) {
 
 void SceneViewportLayer::closeWorld() {
     mPendingClose = true;
+}
+
+void SceneViewportLayer::play() {
+    if (mPlayState == PlayState::Playing || not hasWorldOpen()) return;
+
+    if (mPlayState == PlayState::Paused) {
+        mPlayState = PlayState::Playing;
+        return;
+    }
+
+    mPlaySnapshot.clear();
+    mPlaySnapshot.reserve(mLiveEntities.size());
+    for (Entity entity : mLiveEntities) {
+        PlaySnapshotEntry snapshot{entity, std::nullopt, std::nullopt};
+        if (Transform* transform = mRegistry.tryGet<Transform>(entity)) snapshot.transform = *transform;
+        if (Physics::RigidBody* body = mRegistry.tryGet<Physics::RigidBody>(entity)) snapshot.velocity = body->velocity;
+        mPlaySnapshot.push_back(snapshot);
+    }
+    if (not mPhysics) mPhysics.emplace(mRegistry, mWorldData.metadata.gravity);
+    mPhysics->setGravity(mWorldData.metadata.gravity);
+    mPlayState = PlayState::Playing;
+}
+
+void SceneViewportLayer::pause() {
+    if (mPlayState == PlayState::Playing) mPlayState = PlayState::Paused;
+}
+
+void SceneViewportLayer::stop() {
+    if (mPlayState == PlayState::Stopped) return;
+
+    for (const PlaySnapshotEntry& snapshot : mPlaySnapshot) {
+        if (not mRegistry.isValid(snapshot.entity)) continue;
+        if (snapshot.transform) {
+            if (Transform* transform = mRegistry.tryGet<Transform>(snapshot.entity)) *transform = *snapshot.transform;
+        }
+        if (Physics::RigidBody* body = mRegistry.tryGet<Physics::RigidBody>(snapshot.entity))
+            body->velocity = snapshot.velocity.value_or(glm::vec3(0.0f));
+        syncTransformToRenderable(snapshot.entity);
+    }
+    mPlaySnapshot.clear();
+    mPlayState = PlayState::Stopped;
+    markLightsDirty();
 }
 
 void SceneViewportLayer::applyOpenWorld(const std::filesystem::path& path, IRenderer& renderer) {
@@ -340,19 +395,9 @@ void SceneViewportLayer::syncTransformToRenderable(Entity entity) {
     if (not ref || not ref->renderable || not transform) return;
 
     if (auto* mesh = dynamic_cast<RMesh*>(ref->renderable.get())) {
-        // Full orientation + per-axis scale - see RMesh::setTransform()'s
-        // glm::quat/glm::vec3 overload's own doc comment.
         mesh->setTransform(transform->position, transform->orientation, transform->scale);
     } else if (auto* sprite = dynamic_cast<RSprite*>(ref->renderable.get())) {
         if (not ref->pipeline) return;
-        // Full orientation, not an in-plane-only extraction - see RSprite::
-        // setRotation()'s glm::quat overload's own doc comment. (A previous
-        // version of this extracted a single "yaw" angle via
-        // atan2(orientation.y, orientation.w) - that's the formula for
-        // rotation about the Y axis, not RSprite's own Z-axis in-plane
-        // rotation, so an X or Y Transform edit silently did nothing
-        // visible while Z happened to look right - the real bug this
-        // replaces.)
         sprite->setCenter(*ref->pipeline, transform->position);
         sprite->setRotation(*ref->pipeline, transform->orientation);
         sprite->setScale(*ref->pipeline, transform->scale);
@@ -361,6 +406,71 @@ void SceneViewportLayer::syncTransformToRenderable(Entity entity) {
 
 void SceneViewportLayer::queueRenderableRebuild(Entity entity) {
     mPendingRebuilds.push_back(entity);
+}
+
+void SceneViewportLayer::applyTransformEdit(Entity entity) {
+    if (WorldEntityPlacement* placement = getPlacement(entity)) {
+        if (Transform* transform = mRegistry.tryGet<Transform>(entity)) {
+            if (placement->prefabPath)
+                placement->transformOverride = *transform;
+            else
+                placement->inlineEntity.transform = *transform;
+        }
+        markSceneDirty();
+    }
+    syncTransformToRenderable(entity);
+    markLightsDirty();
+}
+
+std::optional<glm::mat4> SceneViewportLayer::getGizmoGlProjection(float imageAspect) const {
+    if (not mPerspectiveCamera) return std::nullopt;
+    return glm::perspective(glm::radians(mPerspectiveCamera->getFovY()), imageAspect, mPerspectiveCamera->getNear(),
+                            mPerspectiveCamera->getFar());
+}
+
+std::optional<SceneViewportLayer::PickHit> SceneViewportLayer::pickEntityAtNdc(float ndcX, float ndcY) {
+    const ICamera* camera = getCamera();
+    if (not camera) return std::nullopt;
+
+    glm::mat4 invViewProj = glm::inverse(camera->getProjectionMatrix() * camera->getViewMatrix());
+    glm::vec4 nearH = invViewProj * glm::vec4(ndcX, ndcY, 0.0f, 1.0f);
+    glm::vec4 farH = invViewProj * glm::vec4(ndcX, ndcY, 1.0f, 1.0f);
+    glm::vec3 origin = glm::vec3(nearH) / nearH.w;
+    glm::vec3 dir = glm::normalize(glm::vec3(farH) / farH.w - origin);
+
+    constexpr float ceMarkerRadius = 0.3f;
+
+    std::optional<PickHit> best;
+    float bestT = 0.0f;
+    for (Entity entity : mLiveEntities) {
+        glm::vec3 center;
+        float radius = ceMarkerRadius;
+        if (const RenderableRef* ref = mRegistry.tryGet<RenderableRef>(entity);
+            ref && ref->renderable && ref->renderable->getBoundingSphere()) {
+            BoundingSphere sphere = *ref->renderable->getBoundingSphere();
+            center = sphere.center;
+            radius = sphere.radius;
+        } else if (const Transform* transform = mRegistry.tryGet<Transform>(entity)) {
+            center = transform->position;
+        } else {
+            continue;
+        }
+
+        glm::vec3 toCenter = origin - center;
+        float b = glm::dot(toCenter, dir);
+        float c = glm::dot(toCenter, toCenter) - radius * radius;
+        float discriminant = b * b - c;
+        if (discriminant < 0.0f) continue;
+        float t = -b - std::sqrt(discriminant);
+        if (t < 0.0f) t = -b + std::sqrt(discriminant);
+        if (t < 0.0f) continue;
+
+        if (not best || t < bestT) {
+            best = PickHit{entity, center, radius};
+            bestT = t;
+        }
+    }
+    return best;
 }
 
 bool SceneViewportLayer::materialPathMatches(const std::string& candidate,
@@ -402,8 +512,6 @@ void SceneViewportLayer::applyRenderableRebuild(Entity entity, IRenderer& render
         return;
     }
 
-    // Neither renderable component is present any more (the Inspector removed
-    // it) but a stale RenderableRef is still being drawn - tear it down.
     if (RenderableRef* stale = mRegistry.tryGet<RenderableRef>(entity)) {
         if (stale->renderable) stale->renderable->onDestroy(renderer);
         mRegistry.remove<RenderableRef>(entity);
@@ -478,6 +586,64 @@ Entity SceneViewportLayer::createEntity(const std::string& name) {
     return entity;
 }
 
+Entity SceneViewportLayer::addPrimitive(PrimitiveKind kind) {
+    const char* stem = primitiveStem(kind);
+    const std::string meshId = std::string("mesh.") + stem;
+    const std::string materialId = "material.primitive_lit";
+
+    const std::filesystem::path& projectDir = mResourceManager.getBaseDirectory();
+    if (not projectDir.empty()) {
+        try {
+            std::filesystem::path meshPath = projectDir / "models" / (std::string(stem) + ".obj");
+            if (not std::filesystem::exists(meshPath)) {
+                std::filesystem::create_directories(meshPath.parent_path());
+                writePrimitiveObj(meshPath, kind);
+            }
+            mResourceManager.registerAsset(meshId, meshPath);
+
+            std::filesystem::path materialPath = projectDir / "materials" / "primitive_lit.xml";
+            if (not std::filesystem::exists(materialPath))
+                createStarterMaterial(projectDir, "primitive_lit", mResourceManager);
+            mResourceManager.registerAsset(materialId, materialPath);
+        } catch (const std::exception& e) {
+            AELLO_LOG_WARNING("SceneViewportLayer", "addPrimitive: asset setup failed ({}) - entity still created",
+                              e.what());
+        }
+    }
+
+    Entity entity = createEntity(stem);
+    WorldEntityPlacement* placement = getPlacement(entity);
+
+    auto add = [&]<typename T>(T value) {
+        mRegistry.emplace<T>(entity, value);
+        if (placement) placement->inlineEntity.set<T>(std::move(value));
+    };
+
+    Transform transform;
+    if (kind == PrimitiveKind::Plane)
+        transform.scale = glm::vec3(10.0f, 1.0f, 10.0f);
+    else
+        transform.position = glm::vec3(0.0f, 3.0f, 0.0f);
+    mRegistry.get<Transform>(entity) = transform;
+    if (placement) placement->inlineEntity.transform = transform;
+
+    add(MeshComponent{{}, meshId, materialId});
+    if (kind == PrimitiveKind::Plane) {
+        add(Physics::PlaneCollider{{}, glm::vec3(0.0f, 1.0f, 0.0f), 0.0f});
+    } else if (kind == PrimitiveKind::Cube) {
+        add(Physics::AABBCollider{{}, glm::vec3(0.5f)});
+        add(Physics::RigidBody{});
+    } else {
+        add(Physics::SphereCollider{{}, 0.5f});
+        add(Physics::RigidBody{});
+    }
+
+    queueRenderableRebuild(entity);
+    markSceneDirty();
+    markLightsDirty();
+    return entity;
+}
+
 Entity SceneViewportLayer::placePrefab(const std::string& prefabRef, IRenderer& renderer) {
     auto prefab = mResourceManager.load<IEntityAsset>(AssetId::fromString(prefabRef));
     Entity entity = prefab->instantiate(mRegistry, renderer, mRenderTarget.get());
@@ -525,9 +691,6 @@ bool SceneViewportLayer::convertToPrefab(Entity entity, const std::string& prefa
     if (projectDir.empty()) return false;
     std::filesystem::path path = projectDir / "entities" / (stem + ".entity.xml");
 
-    // Build the prefab body from the live entity, not just placement.inlineEntity:
-    // pick up its current Transform and re-sync every registered component so
-    // nothing edited-but-not-yet-synced is lost.
     EntityData data = placement->inlineEntity;
     data.name = stem;
     if (Transform* transform = mRegistry.tryGet<Transform>(entity)) data.transform = *transform;

@@ -96,6 +96,19 @@ void appendArrow(std::vector<LineVertex>& out, const glm::vec3& position, const 
     }
 }
 
+/// @brief A small R/G/B local-axis cross at every entity, so a Transform-only
+///        entity (or one whose renderable isn't loaded) is still visible/clickable
+void appendAxisCross(std::vector<LineVertex>& out, const glm::vec3& center, const glm::quat& orientation, float size,
+                     float brightness) {
+    glm::vec3 axes[3] = {orientation * glm::vec3(1, 0, 0), orientation * glm::vec3(0, 1, 0),
+                         orientation * glm::vec3(0, 0, 1)};
+    glm::vec3 colors[3] = {{brightness, 0, 0}, {0, brightness, 0}, {0, 0, brightness}};
+    for (int i = 0; i < 3; ++i) {
+        out.emplace_back(center, colors[i]);
+        out.emplace_back(center + axes[i] * size, colors[i]);
+    }
+}
+
 glm::vec3 transformPosition(Aello::Registry& registry, Aello::Entity entity) {
     return registry.has<Aello::Transform>(entity) ? registry.get<Aello::Transform>(entity).position : glm::vec3(0.0f);
 }
@@ -145,6 +158,10 @@ void RLightGizmos::rebuild(Aello::IRenderer& renderer, Aello::Registry& registry
     registry.each<Aello::DirectionalLightComponent>([&](Aello::Entity entity, Aello::DirectionalLightComponent& light) {
         glm::vec3 dir = transformOrientation(registry, entity) * ceLocalForward;
         appendArrow(vertices, transformPosition(registry, entity), dir, 2.0f, tint(entity, light.color));
+    });
+    registry.each<Aello::Transform>([&](Aello::Entity entity, Aello::Transform& transform) {
+        bool isSelected = selected && selected->index == entity.index && selected->generation == entity.generation;
+        appendAxisCross(vertices, transform.position, transform.orientation, 0.4f, isSelected ? 1.0f : 0.5f);
     });
 
     auto pipeline = renderer.getPipeline(mPipelineDesc);

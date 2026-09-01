@@ -14,13 +14,19 @@
 #include "AelloEdit/GizmoCubeRenderable.hpp"
 #include "AelloEdit/GridRenderable.hpp"
 #include "AelloEdit/LightGizmoRenderable.hpp"
+#include "AelloEdit/PrimitiveMeshes.hpp"
 
 #include <Aello/ECS/Entity.hpp>
 #include <Aello/ECS/Registry.hpp>
+#include <Aello/ECS/Transform.hpp>
 #include <Aello/Renderer/ILayer.hpp>
 #include <Aello/Renderer/Light.hpp>
 #include <Aello/Resource/Resource_fwd.hpp>
 #include <Aello/World/IWorldAsset.hpp>
+
+#include <Aello_Physics/PhysicsWorld.hpp>
+
+#include <glm/glm.hpp>
 
 #include <cstdint>
 #include <filesystem>
@@ -33,6 +39,7 @@
 namespace Aello {
 
 class ICamera;
+class VulkanPerspectiveCamera;
 class OrbitCameraController;
 class IRenderTarget;
 class IPipeline;
@@ -68,6 +75,23 @@ namespace Aello::Edit {
 ///          need no such deferral: they're plain component data read fresh every
 ///          frame, not referenced by an in-flight command buffer.
 class SceneViewportLayer : public ILayer {
+public:
+    /// @brief Stopped = editing; Playing = physics stepping; Paused = physics
+    ///        frozen but the simulated state kept on screen (stop() restores it)
+    enum class PlayState { Stopped, Playing, Paused };
+
+    /// @brief In-viewport manipulator mode for the selected entity, chosen from
+    ///        the toolbar. None hides the manipulator.
+    enum class GizmoMode { None, Translate, Rotate, Scale };
+
+    /// @brief A viewport ray hit - the entity plus the world-space sphere it was
+    ///        hit through (for drawing a hover highlight around it)
+    struct PickHit {
+        Entity entity;
+        glm::vec3 center;
+        float radius;
+    };
+
 private:
     ResourceManager& mResourceManager;
     uint32_t mWidthPx;
@@ -85,8 +109,25 @@ private:
     std::vector<Entity> mPendingDeletes;  ///< See deleteEntity()
     bool mPendingClose = false;           ///< See closeWorld()
 
+    /// @brief Borrows mRegistry, so it stays valid across world reopens - lazily
+    ///        emplaced on the first play().
+    std::optional<Physics::PhysicsWorld> mPhysics;
+    PlayState mPlayState = PlayState::Stopped;
+    GizmoMode mGizmoMode = GizmoMode::Translate;
+
+    /// @brief One live entity's pre-play simulation state, restored on stop().
+    ///        Physics only mutates Transform.position and RigidBody::velocity
+    ///        (linear-only) so that's all this stashes.
+    struct PlaySnapshotEntry {
+        Entity entity;
+        std::optional<Transform> transform;
+        std::optional<glm::vec3> velocity;
+    };
+    std::vector<PlaySnapshotEntry> mPlaySnapshot;
+
     std::shared_ptr<IRenderTarget> mRenderTarget;
-    OrbitCameraController* mOrbitController = nullptr; ///< Non-owning - owned by ILayer::mCameraController
+    OrbitCameraController* mOrbitController = nullptr;     ///< Non-owning - owned by ILayer::mCameraController
+    VulkanPerspectiveCamera* mPerspectiveCamera = nullptr; ///< Non-owning - the concrete camera, for its fov/near/far
 
     /// @brief The viewport's own reference grid - built once in onAttach(),
     ///        rendered directly in onShadowPass() outside the Registry/
@@ -195,6 +236,59 @@ public:
         return mWorldAsset->getPath();
     }
 
+    /// @brief Get the current play state
+    PlayState getPlayState() const {
+        return mPlayState;
+    }
+
+    /// @brief Get whether physics is running or paused (i.e. not Stopped)
+    bool isPlaying() const {
+        return mPlayState != PlayState::Stopped;
+    }
+
+    /// @brief Start (or resume from Paused) stepping physics. From Stopped this
+    ///        snapshots every live entity's Transform + RigidBody velocity and
+    ///        starts stepping with the World's gravity each onUpdate(). No-op if
+    ///        already Playing or no World is open.
+    /// @details Simulated results are never written back to mWorldData / disk -
+    ///          stop() is what makes the edited scene authoritative again.
+    void play();
+
+    /// @brief Freeze physics stepping but keep the simulated state on screen -
+    ///        no snapshot, no restore. No-op unless currently Playing.
+    void pause();
+
+    /// @brief Return to Stopped, restoring the pre-play snapshot. No-op if
+    ///        already Stopped.
+    void stop();
+
+    /// @brief Get the in-viewport manipulator mode for the selected entity
+    GizmoMode getGizmoMode() const {
+        return mGizmoMode;
+    }
+
+    /// @brief Set the in-viewport manipulator mode
+    void setGizmoMode(GizmoMode mode) {
+        mGizmoMode = mode;
+    }
+
+    /// @brief Ray-cast a viewport point against every live entity's bounding
+    ///        sphere (renderable's own, or a small fixed radius at the Transform
+    ///        for marker-only entities) and return the nearest hit
+    /// @param ndcX,ndcY The viewport point in normalized device coords, matching
+    ///                  ViewportPanel's own image-rect mapping (x right, y down,
+    ///                  both in [-1,1])
+    std::optional<PickHit> pickEntityAtNdc(float ndcX, float ndcY);
+
+    /// @brief Get the GL-style (no Vulkan Y-flip, no 0..1 depth) projection for
+    ///        the viewport camera - what ImGuizmo needs. nullopt before onAttach().
+    std::optional<glm::mat4> getGizmoGlProjection(float imageAspect) const;
+
+    /// @brief Mirror `entity`'s live Transform into its placement, mark the
+    ///        scene dirty, and re-sync its renderable + lights - the write-back
+    ///        path shared by the Inspector and the viewport gizmo
+    void applyTransformEdit(Entity entity);
+
     /// @brief Get whether there are unsaved edits since the last save()/open
     bool isDirty() const {
         return mDirty;
@@ -245,6 +339,15 @@ public:
     /// @param name The new entity's name
     /// @return The newly-created entity
     Entity createEntity(const std::string& name);
+
+    /// @brief Spawn a physics-ready primitive entity: a generated mesh
+    ///        (<project>/models/<kind>.obj, written once) + a shared starter
+    ///        material + a Transform + a collider (Plane = static ground;
+    ///        Cube/Sphere = a dynamic RigidBody above the origin). The caller
+    ///        should refresh the Resources browser afterwards.
+    /// @param kind Plane, Cube, or Sphere - see PrimitiveMeshes.hpp
+    /// @return The newly-created entity
+    Entity addPrimitive(PrimitiveKind kind);
 
     /// @brief Instantiate an existing .entity.xml prefab into the live scene
     ///        and add a matching prefab-referencing placement to mWorldData

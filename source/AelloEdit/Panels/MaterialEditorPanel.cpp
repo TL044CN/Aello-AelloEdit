@@ -322,10 +322,6 @@ void MaterialEditorPanel::drawContent() {
 
     if (changed) mDirty = true;
 
-    // Live preview: adopt the unsaved edits into the material in memory (not on
-    // disk - see IMaterialAsset::updateData()) and rebuild the preview, so a
-    // freshly-picked texture / tweaked scalar shows immediately instead of only
-    // after Save.
     if ((changed || mLivePreviewPending) && mSelected) {
         mLivePreviewPending = false;
         mEditData.vertexShader = mVertexShaderBuf.data();

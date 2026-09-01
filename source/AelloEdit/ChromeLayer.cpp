@@ -36,10 +36,7 @@
 
 namespace {
 
-/// @brief Lay out the panel docks the first time the app ever runs (no saved
-///        imgui.ini layout yet) - subsequent runs keep whatever the user redocked
-///        to, since DockBuilderGetNode() finding an existing node short-circuits
-///        this in ChromeLayer::onRender().
+/// @brief Lay out the panel docks the first time the app ever runs
 void buildDefaultDockLayout(ImGuiID dockspaceId) {
     ImGui::DockBuilderRemoveNode(dockspaceId);
     ImGui::DockBuilderAddNode(dockspaceId, ImGuiDockNodeFlags_DockSpace);
@@ -66,7 +63,7 @@ namespace Aello::Edit {
 ChromeLayer::ChromeLayer(ResourceManager& resourceManager, IRenderer& renderer, SceneViewportLayer& sceneViewport,
                          Aello::GUI::AssetPreviewLayer& previewLayer, Aello::GUI::ImGuiLayer& imguiLayer)
     : mResourceManager(resourceManager), mSceneViewport(sceneViewport), mPreviewLayer(previewLayer),
-      mResourceBrowser(resourceManager, renderer), mWorlds(resourceManager) {
+    mResourceBrowser(resourceManager, renderer), mWorlds(resourceManager) {
     registerComponentDraws();
 
     mInspector.setScene(&mSceneViewport);
@@ -74,6 +71,9 @@ ChromeLayer::ChromeLayer(ResourceManager& resourceManager, IRenderer& renderer, 
     mViewport.setScene(&mSceneViewport);
     mViewport.setImGuiLayer(&imguiLayer);
     mScene.setOnEntitySelected([this]() {
+        mLeftPanelMode = LeftPanelMode::Entity;
+    });
+    mViewport.setOnEntitySelected([this]() {
         mLeftPanelMode = LeftPanelMode::Entity;
     });
     mWorlds.setOnWorldSelected([this](const std::filesystem::path& path) {
@@ -88,6 +88,12 @@ ChromeLayer::ChromeLayer(ResourceManager& resourceManager, IRenderer& renderer, 
                                           if (not name) return;
                                           if (mSceneViewport.convertToPrefab(entity, *name)) mResourceBrowser.refresh();
                                       });
+    });
+    mScene.setOnAddPrimitive([this](PrimitiveKind kind) {
+        Entity entity = mSceneViewport.addPrimitive(kind);
+        mResourceBrowser.refresh();
+        mSceneViewport.select(entity);
+        mLeftPanelMode = LeftPanelMode::Entity;
     });
 
     mMaterialEditor.setup(resourceManager, renderer, previewLayer);
@@ -165,9 +171,6 @@ void ChromeLayer::drawMenuBar() {
                     if (not path) return;
                     std::string name = path->filename().string();
                     try {
-                        // Loads the file's data into the ResourceManager (visible in the
-                        // Worlds/Resources panels right away) and, for a world, opens it
-                        // into the live Scene/Viewport too.
                         if (name.ends_with(".world.xml")) {
                             mResourceManager.load<IWorldAsset>(*path);
                             mWorlds.refresh();
@@ -198,8 +201,46 @@ void ChromeLayer::drawMenuBar() {
 }
 
 void ChromeLayer::drawToolbar() {
+    using PlayState = SceneViewportLayer::PlayState;
+    using GizmoMode = SceneViewportLayer::GizmoMode;
+
     ImGui::BeginChild("Toolbar", ImVec2(0.0f, 28.0f), false, ImGuiWindowFlags_NoScrollbar);
-    ImGui::TextDisabled("(tool buttons land here in a later phase)");
+
+    const PlayState state = mSceneViewport.getPlayState();
+    ImGui::BeginDisabled(not mSceneViewport.hasWorldOpen());
+
+    ImGui::BeginDisabled(state == PlayState::Playing);
+    if (ImGui::Button("Play")) mSceneViewport.play();
+    ImGui::EndDisabled();
+    ImGui::SameLine();
+    ImGui::BeginDisabled(state != PlayState::Playing);
+    if (ImGui::Button("Pause")) mSceneViewport.pause();
+    ImGui::EndDisabled();
+    ImGui::SameLine();
+    ImGui::BeginDisabled(state == PlayState::Stopped);
+    if (ImGui::Button("Stop")) mSceneViewport.stop();
+    ImGui::EndDisabled();
+
+    ImGui::SameLine();
+    ImGui::TextUnformatted("|");
+    ImGui::SameLine();
+
+    // Gizmo mode for the in-viewport manipulator - the active one is tinted.
+    const GizmoMode gizmo = mSceneViewport.getGizmoMode();
+    auto modeButton = [&](const char* label, GizmoMode mode) {
+        bool active = gizmo == mode;
+        if (active) ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_ButtonActive));
+        if (ImGui::Button(label)) mSceneViewport.setGizmoMode(mode);
+        if (active) ImGui::PopStyleColor();
+        ImGui::SameLine();
+        };
+    modeButton("Select", GizmoMode::None);
+    modeButton("Move", GizmoMode::Translate);
+    modeButton("Rotate", GizmoMode::Rotate);
+    modeButton("Scale", GizmoMode::Scale);
+    ImGui::NewLine();
+
+    ImGui::EndDisabled();
     ImGui::EndChild();
     ImGui::Separator();
 }
@@ -227,9 +268,9 @@ void ChromeLayer::onRender(IRenderer& renderer) {
     ImGui::SetNextWindowViewport(viewport->ID);
 
     ImGuiWindowFlags hostFlags = ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_NoTitleBar |
-                                 ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove |
-                                 ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoNavFocus |
-                                 ImGuiWindowFlags_MenuBar;
+        ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove |
+        ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoNavFocus |
+        ImGuiWindowFlags_MenuBar;
 
     ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 0.0f);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
@@ -260,9 +301,6 @@ void ChromeLayer::onRender(IRenderer& renderer) {
     mWorlds.draw();
     mViewport.draw();
 
-    // One shared "Inspector" window, showing whichever of Entity/Material/Shader
-    // was most recently selected - see this class's own doc comment on why this
-    // isn't three separate permanently-docked tabs.
     ImGui::Begin("Inspector");
     switch (mLeftPanelMode) {
     case LeftPanelMode::Entity:

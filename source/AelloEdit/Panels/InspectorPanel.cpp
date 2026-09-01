@@ -43,10 +43,6 @@ void InspectorPanel::drawContent() {
     bool isPrefab = placement && placement->prefabPath.has_value();
 
     if (placement) {
-        // A prefab-referenced placement's display name lives in its own
-        // nameOverride (the prefab file's own name isn't editable here); an
-        // inline placement's is just its EntityData::name - see
-        // SceneViewportLayer::getEntityLabel()'s own doc comment.
         std::string name = isPrefab ? placement->nameOverride.value_or("") : placement->inlineEntity.name;
         char buffer[256];
         std::strncpy(buffer, name.c_str(), sizeof(buffer) - 1);
@@ -59,29 +55,14 @@ void InspectorPanel::drawContent() {
             }
             mScene->markSceneDirty();
         }
-        // Read-only - assigned once by the engine when the entity/placement was
-        // first created (see generateId()), never user-editable
         ImGui::TextDisabled("ID: %llu", static_cast<unsigned long long>(placement->id));
         ImGui::Spacing();
     }
 
     if (Transform* transform = registry.tryGet<Transform>(entity)) {
         if (ImGui::CollapsingHeader("Transform", ImGuiTreeNodeFlags_DefaultOpen)) {
-            drawVec3AxisHeader(); // position/rotation/scale are all vec3 - label the columns once
-            if (drawComponentInspector(*transform)) {
-                if (placement) {
-                    if (isPrefab) {
-                        placement->transformOverride = *transform;
-                    } else {
-                        placement->inlineEntity.transform = *transform;
-                    }
-                    mScene->markSceneDirty();
-                }
-                mScene->syncTransformToRenderable(entity);
-                // A light's position/direction is derived from its Transform, so a
-                // Transform edit has to re-run updateLightsFromRegistry() too.
-                mScene->markLightsDirty();
-            }
+            drawVec3AxisHeader();
+            if (drawComponentInspector(*transform)) mScene->applyTransformEdit(entity);
         }
     } else if (not isPrefab && ImGui::Button("Add Transform")) {
         registry.emplace<Transform>(entity, Transform{});
@@ -99,10 +80,6 @@ void InspectorPanel::drawContent() {
             void* component = entry.tryGetLiveErased(registry, entity);
             if (not component) continue;
 
-            // A component gets a hand-drawn override only if it needs more than
-            // the generic reflected-field editor (Mesh/Sprite asset pickers) -
-            // everything else, including any newly-added component, draws from
-            // ComponentRegistryEntry::fields with no AelloEdit change.
             const ComponentDrawEntry* custom = ComponentDrawRegistry::instance().find(entry.type);
 
             ImGui::PushID(entry.displayLabel.c_str());
@@ -142,9 +119,6 @@ void InspectorPanel::drawContent() {
         }
     }
 
-    // An inline entity's mesh/material is edited through its Mesh component
-    // above; a prefab-sourced renderable is defined by the prefab file and
-    // isn't editable here yet.
     if (isPrefab && registry.tryGet<RenderableRef>(entity)) {
         ImGui::Spacing();
         ImGui::SeparatorText("Renderable");

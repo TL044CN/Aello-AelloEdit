@@ -115,13 +115,6 @@ void AtlasEditorPanel::openExisting(const std::filesystem::path& atlasXmlPath) {
 void AtlasEditorPanel::ensurePreviewPipeline() {
     if (mPreviewPipeline) return;
 
-    // Reuses AelloGUI's own already-compiled "world quad" shader pair (already
-    // copied into this app's build output via CMakeLists.txt's own
-    // aello_gui_add_shaders(Aello_Edit) call) purely for its "diffuseTexture"
-    // binding - this pipeline is never actually bound/drawn with, only ever
-    // passed to ITextureAsset::instantiate() as the vehicle for its GPU
-    // upload, so its vertex shader's own per-frame camera cbuffer is never
-    // touched and doesn't matter here.
     auto vertexShader = mRenderer->loadShader(IShader::Stage::Vertex, AssetId{"shader.aello_gui_world_quad_vert"});
     auto fragmentShader = mRenderer->loadShader(IShader::Stage::Fragment, AssetId{"shader.aello_gui_world_quad_frag"});
     PipelineDesc desc = PipelineDesc{}.withShader(vertexShader).withShader(fragmentShader);
@@ -200,8 +193,6 @@ void AtlasEditorPanel::drawCanvas() {
             drawList->AddText(labelPos, IM_COL32(140, 200, 255, 255), line.id.c_str());
         }
 
-        // The pending Line's anchor cell - shown regardless of current hover,
-        // so it stays visible while the mouse moves away to pick an end cell.
         if (mLineStartCell) {
             ImVec2 cellMin(imagePos.x + cellW * static_cast<float>(mLineStartCell->first),
                            imagePos.y + cellH * static_cast<float>(mLineStartCell->second));
@@ -254,7 +245,7 @@ void AtlasEditorPanel::drawCanvas() {
                     mLineNamePopupRequested = true;
                     mLineStartCell.reset();
                 } else {
-                    mLineStartCell = hoveredCell; // different row - restart the anchor here
+                    mLineStartCell = hoveredCell;
                 }
             }
         }
@@ -398,9 +389,7 @@ void AtlasEditorPanel::drawSidebar() {
             ITextureAtlasAsset::writeNewFile(path, spec);
 
             auto atlas = mResourceManager->load<ITextureAtlasAsset>(path);
-            if (editingInPlace) atlas->reload(); // pick up the just-written changes
-            // Register the tile/line ids right now, so they resolve without an
-            // app restart - see ResourceManager::registerAtlasManifest().
+            if (editingInPlace) atlas->reload();
             mResourceManager->registerAtlasManifest(path);
 
             if (mOnSaved) mOnSaved();
@@ -440,7 +429,7 @@ void AtlasEditorPanel::draw() {
 
         ImGui::EndPopup();
     }
-    if (not stayOpen) mOpen = false; // closed via the popup's own titlebar X
+    if (not stayOpen) mOpen = false;
 }
 
 } // namespace Aello::Edit
