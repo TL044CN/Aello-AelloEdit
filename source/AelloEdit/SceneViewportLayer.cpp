@@ -139,15 +139,19 @@ void SceneViewportLayer::onUpdate(float deltaTime, IRenderer& renderer) {
         applyOpenWorld(path, renderer);
     }
 
-    if (not mPendingRebuilds.empty()) {
-        std::vector<Entity> pending = std::move(mPendingRebuilds);
+    if (not mPendingRebuilds.empty() || not mPendingDeletes.empty()) {
+        std::vector<Entity> rebuilds = std::move(mPendingRebuilds);
+        std::vector<Entity> deletes = std::move(mPendingDeletes);
         mPendingRebuilds.clear();
-        // A rebuild destroys the old renderable's pipeline/textures/descriptor
+        mPendingDeletes.clear();
+        // A rebuild/teardown destroys renderable pipeline/textures/descriptor
         // sets; the previous frame's command buffer may still reference them on
         // the GPU. An editor can afford the stall to do this safely.
         renderer.waitIdle();
-        for (Entity entity : pending)
+        for (Entity entity : rebuilds)
             applyRenderableRebuild(entity, renderer);
+        for (Entity entity : deletes)
+            applyEntityDelete(entity, renderer);
     }
 
     updateCameraController(deltaTime);
@@ -336,6 +340,7 @@ void SceneViewportLayer::syncTransformToRenderable(Entity entity) {
         // replaces.)
         sprite->setCenter(*ref->pipeline, transform->position);
         sprite->setRotation(*ref->pipeline, transform->orientation);
+        sprite->setScale(*ref->pipeline, transform->scale);
     }
 }
 
@@ -381,6 +386,13 @@ void SceneViewportLayer::applyRenderableRebuild(Entity entity, IRenderer& render
         applyMeshRebuild(entity, renderer, *mesh);
         return;
     }
+
+    // Neither renderable component is present any more (the Inspector removed
+    // it) but a stale RenderableRef is still being drawn - tear it down.
+    if (RenderableRef* stale = mRegistry.tryGet<RenderableRef>(entity)) {
+        if (stale->renderable) stale->renderable->onDestroy(renderer);
+        mRegistry.remove<RenderableRef>(entity);
+    }
 }
 
 void SceneViewportLayer::applySpriteRebuild(Entity entity, IRenderer& renderer, SpriteComponent& sprite) {
@@ -392,7 +404,10 @@ void SceneViewportLayer::applySpriteRebuild(Entity entity, IRenderer& renderer, 
         Transform* transform = mRegistry.tryGet<Transform>(entity);
         glm::vec3 center = transform ? transform->position : glm::vec3(0.0f);
         auto renderable = RSprite::fromMaterial(std::move(material), center, sprite.size, sprite.color, sprite.flipX);
-        if (transform) renderable->setRotation(*pipeline, transform->orientation);
+        if (transform) {
+            renderable->setRotation(*pipeline, transform->orientation);
+            renderable->setScale(*pipeline, transform->scale);
+        }
         renderable->onInit(renderer);
 
         if (RenderableRef* old = mRegistry.tryGet<RenderableRef>(entity)) {
@@ -463,15 +478,22 @@ Entity SceneViewportLayer::placePrefab(const std::string& prefabRef, IRenderer& 
 }
 
 void SceneViewportLayer::deleteEntity(Entity entity) {
-    if (hasRenderable(entity)) return;
+    mPendingDeletes.push_back(entity);
+}
 
+void SceneViewportLayer::applyEntityDelete(Entity entity, IRenderer& renderer) {
     for (std::size_t i = 0; i < mLiveEntities.size(); ++i) {
         if (mLiveEntities[i] != entity) continue;
+
+        if (RenderableRef* ref = mRegistry.tryGet<RenderableRef>(entity)) {
+            if (ref->renderable) ref->renderable->onDestroy(renderer);
+        }
         mRegistry.destroy(entity);
         mWorldData.entities.erase(mWorldData.entities.begin() + static_cast<std::ptrdiff_t>(i));
         mLiveEntities.erase(mLiveEntities.begin() + static_cast<std::ptrdiff_t>(i));
         if (mSelectedEntity == entity) clearSelection();
         markSceneDirty();
+        markLightsDirty();
         return;
     }
 }

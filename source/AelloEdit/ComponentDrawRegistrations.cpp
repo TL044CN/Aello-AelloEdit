@@ -117,13 +117,22 @@ void onRenderableChanged(SceneViewportLayer& scene, Entity entity) {
     scene.queueRenderableRebuild(entity);
 }
 
+// The component (SpriteComponent / MeshComponent) is already gone by the time
+// this runs - the queued rebuild finds neither renderable component on the
+// entity and tears the stale RenderableRef down instead (see
+// SceneViewportLayer::applyRenderableRebuild()).
+void onRenderableRemoved(SceneViewportLayer& scene, Entity entity) {
+    scene.markSceneDirty();
+    scene.queueRenderableRebuild(entity);
+}
+
 } // namespace
 
 void registerComponentDraws() {
-    ComponentDrawRegistry::instance().add(
-        ComponentDrawEntry{std::type_index(typeid(SpriteComponent)), &drawSpriteComponent, &onRenderableChanged});
-    ComponentDrawRegistry::instance().add(
-        ComponentDrawEntry{std::type_index(typeid(MeshComponent)), &drawMeshComponent, &onRenderableChanged});
+    ComponentDrawRegistry::instance().add(ComponentDrawEntry{
+        std::type_index(typeid(SpriteComponent)), &drawSpriteComponent, &onRenderableChanged, &onRenderableRemoved});
+    ComponentDrawRegistry::instance().add(ComponentDrawEntry{std::type_index(typeid(MeshComponent)), &drawMeshComponent,
+                                                             &onRenderableChanged, &onRenderableRemoved});
 }
 
 } // namespace Aello::Edit

@@ -82,6 +82,7 @@ private:
     std::optional<Entity> mSelectedEntity;
     std::optional<std::filesystem::path> mPendingOpenPath;
     std::vector<Entity> mPendingRebuilds; ///< See queueRenderableRebuild()
+    std::vector<Entity> mPendingDeletes;  ///< See deleteEntity()
 
     std::shared_ptr<IRenderTarget> mRenderTarget;
     OrbitCameraController* mOrbitController = nullptr; ///< Non-owning - owned by ILayer::mCameraController
@@ -126,6 +127,11 @@ private:
     void applyRenderableRebuild(Entity entity, IRenderer& renderer);
     void applySpriteRebuild(Entity entity, IRenderer& renderer, SpriteComponent& sprite);
     void applyMeshRebuild(Entity entity, IRenderer& renderer, MeshComponent& mesh);
+
+    /// @brief The actual entity-delete logic, run once it's safe to - see
+    ///        deleteEntity(). Tears down the entity's RenderableRef (if any)
+    ///        before destroying it and dropping its placement from mWorldData.
+    void applyEntityDelete(Entity entity, IRenderer& renderer);
 
     /// @brief Whether `candidate` (a materialPath string as stored in
     ///        EntityData/SpriteComponent, possibly relative) refers to the same
@@ -215,12 +221,6 @@ public:
     WorldEntityPlacement* getPlacement(Entity entity);
 
     /// @brief Get whether `entity` has a RenderableRef component
-    /// @details Used to gate Delete: destroyEntities() (ILayer's own helper)
-    ///          only ever sweeps every renderable entity in the Registry at
-    ///          once, with no single-entity variant - deleting just one
-    ///          renderable entity safely needs new engine surface this class
-    ///          doesn't have yet, so Delete is disabled for these (see
-    ///          ScenePanel).
     bool hasRenderable(Entity entity);
 
     /// @brief Create a new blank entity (a Transform only, at the origin) and
@@ -285,10 +285,10 @@ public:
     ///             UI flow in AelloEdit today) for this to find anything
     void notifyAssetChanged(const std::filesystem::path& path);
 
-    /// @brief Destroy `entity` and remove its placement from mWorldData
-    /// @details Only safe for an entity without a RenderableRef - see
-    ///          hasRenderable()'s own doc comment. No-op (does nothing) if
-    ///          hasRenderable(entity) is true.
+    /// @brief Queue destroying `entity` and removing its placement from
+    ///        mWorldData - applied at the next onUpdate() (its RenderableRef,
+    ///        if any, is torn down there under a renderer.waitIdle(), same
+    ///        deferral reasoning as openWorld())
     void deleteEntity(Entity entity);
 
     /// @brief Get the currently selected entity, if any

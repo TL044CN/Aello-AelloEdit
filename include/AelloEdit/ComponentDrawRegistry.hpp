@@ -32,6 +32,9 @@ struct ComponentDrawEntry {
     bool (*draw)(void* component); ///< Returns true if a field changed this frame
     /// @brief Called after draw() returns true, with the edited entity
     void (*onChanged)(SceneViewportLayer&, Entity);
+    /// @brief Called after this component was removed from the entity; nullptr
+    ///        if removal needs no viewport sync
+    void (*onRemoved)(SceneViewportLayer&, Entity);
 };
 
 class ComponentDrawRegistry {

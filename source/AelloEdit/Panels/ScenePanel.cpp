@@ -111,12 +111,9 @@ void ScenePanel::draw() {
 
     auto selected = mScene->getSelectedEntity();
     ImGui::SameLine();
-    ImGui::BeginDisabled(not selected || mScene->hasRenderable(*selected));
+    ImGui::BeginDisabled(not selected);
     if (ImGui::Button("Delete") && selected) mScene->deleteEntity(*selected);
     ImGui::EndDisabled();
-    if (selected && mScene->hasRenderable(*selected) && ImGui::IsItemHovered()) {
-        ImGui::SetTooltip("Can't safely delete a renderable entity yet - known engine gap.");
-    }
 
     ImGui::Separator();
 

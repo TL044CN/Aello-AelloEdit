@@ -86,6 +86,8 @@ void InspectorPanel::drawContent() {
     } else if (not isPrefab && ImGui::Button("Add Transform")) {
         registry.emplace<Transform>(entity, Transform{});
         if (placement) placement->inlineEntity.transform = Transform{};
+        mScene->syncTransformToRenderable(entity);
+        mScene->markLightsDirty();
         mScene->markSceneDirty();
     }
 
@@ -117,6 +119,7 @@ void InspectorPanel::drawContent() {
                 }
                 if (ImGui::SmallButton("Remove")) {
                     entry.removeFrom(registry, entity, placement->inlineEntity);
+                    if (custom && custom->onRemoved) custom->onRemoved(*mScene, entity);
                     mScene->markLightsDirty();
                     mScene->markSceneDirty();
                 }
