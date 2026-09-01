@@ -4,6 +4,7 @@
 #include "AelloEdit/PreviewIcons.hpp"
 
 #include <Aello/Core/Logger.hpp>
+#include <Aello/Resource/AssetId.hpp>
 #include <Aello/Resource/ResourceManager.hpp>
 #include <Aello/World/IWorldAsset.hpp>
 
@@ -98,8 +99,22 @@ void WorldsPanel::draw() {
 
         ImVec2 iconMin = ImGui::GetCursorScreenPos();
         ImVec2 iconMax(iconMin.x + ceIconSize, iconMin.y + ceIconSize);
-        ImGui::Dummy(ImVec2(ceIconSize, ceIconSize));
+        // InvisibleButton (not Dummy) so the icon is right-clickable for the
+        // Delete context menu - same pattern as ResourceBrowserPanel::drawRow().
+        ImGui::InvisibleButton("##icon", ImVec2(ceIconSize, ceIconSize));
         drawGenericIcon(*ImGui::GetWindowDrawList(), iconMin, iconMax, IconKind::World);
+
+        if (ImGui::BeginPopupContextItem("WorldRowContext")) {
+            if (ImGui::MenuItem("Delete")) {
+                if (mOnWorldDeleted) mOnWorldDeleted(row.path);
+                if (loaded) mResourceManager.unload(AssetId{row.path});
+                std::error_code ec;
+                std::filesystem::remove(row.path, ec);
+                if (ec) AELLO_LOG_WARNING("WorldsPanel", "Failed to delete {}: {}", row.path.string(), ec.message());
+                refresh();
+            }
+            ImGui::EndPopup();
+        }
 
         ImGui::PushTextWrapPos(ImGui::GetCursorPos().x + ceCellSize - 6.0f);
         ImGui::TextWrapped("%s", row.caption.c_str());
@@ -128,12 +143,16 @@ void WorldsPanel::draw() {
             column = 0;
     };
 
+    // Both loops iterate a copy - a Load or Delete click's refresh() rebuilds
+    // mLoadedRows/mUnloadedRows mid-iteration, and drawRow keeps touching its
+    // `row` afterwards.
     ImGui::SeparatorText("Loaded");
     if (mLoadedRows.empty()) {
         ImGui::TextDisabled("(none loaded)");
     } else {
         int column = 0;
-        for (const Row& row : mLoadedRows)
+        std::vector<Row> loadedSnapshot = mLoadedRows;
+        for (const Row& row : loadedSnapshot)
             drawRow(row, true, column);
         if (column != 0) ImGui::NewLine();
     }
@@ -141,7 +160,6 @@ void WorldsPanel::draw() {
     if (not mUnloadedRows.empty()) {
         ImGui::SeparatorText("Not loaded");
         int column = 0;
-        // Take a copy - a Load click's refresh() invalidates mUnloadedRows mid-iteration
         std::vector<Row> unloadedSnapshot = mUnloadedRows;
         for (const Row& row : unloadedSnapshot)
             drawRow(row, false, column);

@@ -83,6 +83,7 @@ private:
     std::optional<std::filesystem::path> mPendingOpenPath;
     std::vector<Entity> mPendingRebuilds; ///< See queueRenderableRebuild()
     std::vector<Entity> mPendingDeletes;  ///< See deleteEntity()
+    bool mPendingClose = false;           ///< See closeWorld()
 
     std::shared_ptr<IRenderTarget> mRenderTarget;
     OrbitCameraController* mOrbitController = nullptr; ///< Non-owning - owned by ILayer::mCameraController
@@ -109,6 +110,11 @@ private:
     /// @brief The actual open-world logic, run once it's safe to (see this
     ///        class's own doc comment on mPendingOpenPath)
     void applyOpenWorld(const std::filesystem::path& path, IRenderer& renderer);
+
+    /// @brief Destroy every live entity, drop the world asset/data, clear the
+    ///        selection - a no-op if no world is open. Shared by applyOpenWorld()
+    ///        (before opening a different world) and the deferred closeWorld().
+    void teardownOpenWorld(IRenderer& renderer);
 
     /// @brief Rebuild the light-gizmo wireframe geometry if the lights or the
     ///        selection changed since last frame
@@ -173,9 +179,20 @@ public:
     /// @param path The *.world.xml path to open
     void openWorld(const std::filesystem::path& path);
 
+    /// @brief Queue closing the currently-open World (tear down its entities,
+    ///        leave the viewport empty) - applied at the next onUpdate(), same
+    ///        deferral reasoning as openWorld(). A no-op if no World is open.
+    void closeWorld();
+
     /// @brief Get whether a World is currently open
     bool hasWorldOpen() const {
         return mWorldAsset != nullptr;
+    }
+
+    /// @brief Get the path of the currently-open World file, or nullopt if none
+    std::optional<std::filesystem::path> getOpenWorldPath() const {
+        if (not mWorldAsset) return std::nullopt;
+        return mWorldAsset->getPath();
     }
 
     /// @brief Get whether there are unsaved edits since the last save()/open
@@ -290,6 +307,21 @@ public:
     ///        if any, is torn down there under a renderer.waitIdle(), same
     ///        deferral reasoning as openWorld())
     void deleteEntity(Entity entity);
+
+    /// @brief Write `entity`'s inline body out as a standalone .entity.xml
+    ///        prefab under <project>/entities/ and rewrite its placement to
+    ///        reference it (current Transform becomes the transformOverride)
+    /// @details The live entity and its RenderableRef are left untouched - the
+    ///          data is identical, only the WorldEntityPlacement and a new file
+    ///          on disk change, so no GPU rebuild or deferral is needed. The
+    ///          caller should refresh the resource browser afterward so the new
+    ///          prefab shows up.
+    /// @param entity The entity whose placement to convert
+    /// @param prefabName The prefab's name / file stem (a trailing
+    ///                   ".entity.xml" is stripped)
+    /// @return true on success; false if `entity` isn't a live inline
+    ///         placement or the file couldn't be written
+    bool convertToPrefab(Entity entity, const std::string& prefabName);
 
     /// @brief Get the currently selected entity, if any
     std::optional<Entity> getSelectedEntity() const {

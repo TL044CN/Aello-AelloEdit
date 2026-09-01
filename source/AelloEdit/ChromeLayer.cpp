@@ -79,6 +79,16 @@ ChromeLayer::ChromeLayer(ResourceManager& resourceManager, IRenderer& renderer, 
     mWorlds.setOnWorldSelected([this](const std::filesystem::path& path) {
         mSceneViewport.openWorld(path);
     });
+    mWorlds.setOnWorldDeleted([this](const std::filesystem::path& path) {
+        if (mSceneViewport.getOpenWorldPath() == path) mSceneViewport.closeWorld();
+    });
+    mScene.setOnConvertToPrefab([this](Entity entity) {
+        FileDialog::requestPromptText("Convert to Prefab", "Prefab name:", mSceneViewport.getEntityLabel(entity),
+                                      [this, entity](std::optional<std::string> name) {
+                                          if (not name) return;
+                                          if (mSceneViewport.convertToPrefab(entity, *name)) mResourceBrowser.refresh();
+                                      });
+    });
 
     mMaterialEditor.setup(resourceManager, renderer, previewLayer);
     mResourceBrowser.setOnMaterialSelected([this](std::shared_ptr<IMaterialAsset> material) {

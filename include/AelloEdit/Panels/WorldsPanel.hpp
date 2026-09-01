@@ -42,6 +42,10 @@ private:
     ///        previously-unloaded row)
     std::function<void(const std::filesystem::path&)> mOnWorldSelected;
 
+    /// @brief Called just before a world file is deleted, with its path - lets
+    ///        the owner close it in the viewport if it's the open one
+    std::function<void(const std::filesystem::path&)> mOnWorldDeleted;
+
     void discover();
 
 public:
@@ -54,6 +58,12 @@ public:
     /// @param callback Takes the world file's path
     void setOnWorldSelected(std::function<void(const std::filesystem::path&)> callback) {
         mOnWorldSelected = std::move(callback);
+    }
+
+    /// @brief Set the callback fired just before a world file is deleted
+    /// @param callback Takes the world file's path
+    void setOnWorldDeleted(std::function<void(const std::filesystem::path&)> callback) {
+        mOnWorldDeleted = std::move(callback);
     }
 
     /// @brief Called once a project directory is open (see

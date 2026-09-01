@@ -11,6 +11,8 @@
  */
 #include "AelloEdit/SceneViewportLayer.hpp"
 
+#include "AelloEdit/ProjectLayout.hpp"
+
 #include <Aello/Camera/OrbitCameraController.hpp>
 #include <Aello/Core/Id.hpp>
 #include <Aello/Core/Logger.hpp>
@@ -31,6 +33,7 @@
 #include <Aello/Resource/IMaterialAsset.hpp>
 #include <Aello/Resource/IMeshAsset.hpp>
 #include <Aello/Resource/ResourceManager.hpp>
+#include <Aello/Serialization/ComponentRegistry.hpp>
 #include <Aello/World/IEntityAsset.hpp>
 
 #include <glm/glm.hpp>
@@ -139,7 +142,7 @@ void SceneViewportLayer::onUpdate(float deltaTime, IRenderer& renderer) {
         applyOpenWorld(path, renderer);
     }
 
-    if (not mPendingRebuilds.empty() || not mPendingDeletes.empty()) {
+    if (mPendingClose || not mPendingRebuilds.empty() || not mPendingDeletes.empty()) {
         std::vector<Entity> rebuilds = std::move(mPendingRebuilds);
         std::vector<Entity> deletes = std::move(mPendingDeletes);
         mPendingRebuilds.clear();
@@ -148,10 +151,15 @@ void SceneViewportLayer::onUpdate(float deltaTime, IRenderer& renderer) {
         // sets; the previous frame's command buffer may still reference them on
         // the GPU. An editor can afford the stall to do this safely.
         renderer.waitIdle();
-        for (Entity entity : rebuilds)
-            applyRenderableRebuild(entity, renderer);
-        for (Entity entity : deletes)
-            applyEntityDelete(entity, renderer);
+        if (mPendingClose) {
+            mPendingClose = false;
+            teardownOpenWorld(renderer);
+        } else {
+            for (Entity entity : rebuilds)
+                applyRenderableRebuild(entity, renderer);
+            for (Entity entity : deletes)
+                applyEntityDelete(entity, renderer);
+        }
     }
 
     updateCameraController(deltaTime);
@@ -248,17 +256,24 @@ void SceneViewportLayer::openWorld(const std::filesystem::path& path) {
     mPendingOpenPath = path;
 }
 
-void SceneViewportLayer::applyOpenWorld(const std::filesystem::path& path, IRenderer& renderer) {
-    if (hasWorldOpen()) {
-        destroyEntities(mRegistry, renderer);
-        for (Entity entity : mLiveEntities) {
-            if (mRegistry.isValid(entity)) mRegistry.destroy(entity);
-        }
-        mLiveEntities.clear();
-        mWorldData = WorldData{};
-        mWorldAsset.reset();
-        clearSelection();
+void SceneViewportLayer::teardownOpenWorld(IRenderer& renderer) {
+    if (not hasWorldOpen()) return;
+    destroyEntities(mRegistry, renderer);
+    for (Entity entity : mLiveEntities) {
+        if (mRegistry.isValid(entity)) mRegistry.destroy(entity);
     }
+    mLiveEntities.clear();
+    mWorldData = WorldData{};
+    mWorldAsset.reset();
+    clearSelection();
+}
+
+void SceneViewportLayer::closeWorld() {
+    mPendingClose = true;
+}
+
+void SceneViewportLayer::applyOpenWorld(const std::filesystem::path& path, IRenderer& renderer) {
+    teardownOpenWorld(renderer);
 
     mWorldAsset = mResourceManager.load<IWorldAsset>(path);
     mWorldData = *mWorldAsset->getData();
@@ -496,6 +511,44 @@ void SceneViewportLayer::applyEntityDelete(Entity entity, IRenderer& renderer) {
         markLightsDirty();
         return;
     }
+}
+
+bool SceneViewportLayer::convertToPrefab(Entity entity, const std::string& prefabName) {
+    WorldEntityPlacement* placement = getPlacement(entity);
+    if (not placement || placement->prefabPath) return false;
+
+    std::string stem = prefabName;
+    if (stem.ends_with(".entity.xml")) stem.resize(stem.size() - std::string(".entity.xml").size());
+    if (stem.empty()) return false;
+
+    const std::filesystem::path& projectDir = mResourceManager.getBaseDirectory();
+    if (projectDir.empty()) return false;
+    std::filesystem::path path = projectDir / "entities" / (stem + ".entity.xml");
+
+    // Build the prefab body from the live entity, not just placement.inlineEntity:
+    // pick up its current Transform and re-sync every registered component so
+    // nothing edited-but-not-yet-synced is lost.
+    EntityData data = placement->inlineEntity;
+    data.name = stem;
+    if (Transform* transform = mRegistry.tryGet<Transform>(entity)) data.transform = *transform;
+    for (const ComponentRegistryEntry& entry : ComponentRegistry::instance().all())
+        entry.syncLiveToData(mRegistry, entity, data);
+
+    try {
+        IEntityAsset::writeNewFile(path, data);
+        mResourceManager.load<IEntityAsset>(path);
+        mResourceManager.registerAsset(ProjectLayout::friendlyAssetId(path, projectDir), path);
+    } catch (const std::exception& e) {
+        AELLO_LOG_WARNING("SceneViewportLayer", "Failed to convert entity to prefab {}: {}", path.string(), e.what());
+        return false;
+    }
+
+    placement->prefabPath = ProjectLayout::friendlyAssetId(path, projectDir);
+    placement->nameOverride = stem;
+    placement->transformOverride = data.transform;
+    placement->inlineEntity = EntityData{};
+    markSceneDirty();
+    return true;
 }
 
 } // namespace Aello::Edit

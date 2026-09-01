@@ -115,6 +115,15 @@ void ScenePanel::draw() {
     if (ImGui::Button("Delete") && selected) mScene->deleteEntity(*selected);
     ImGui::EndDisabled();
 
+    // "To Prefab" only makes sense for a live inline placement - a placement
+    // that already references a prefab has nothing to extract.
+    WorldEntityPlacement* placement = selected ? mScene->getPlacement(*selected) : nullptr;
+    bool canConvert = placement && not placement->prefabPath;
+    ImGui::SameLine();
+    ImGui::BeginDisabled(not canConvert);
+    if (ImGui::Button("To Prefab") && canConvert && mOnConvertToPrefab) mOnConvertToPrefab(*selected);
+    ImGui::EndDisabled();
+
     ImGui::Separator();
 
     for (Entity entity : mScene->getEntities()) {

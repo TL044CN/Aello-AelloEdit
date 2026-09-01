@@ -11,6 +11,7 @@
 #pragma once
 
 #include <Aello/Core/Id.hpp>
+#include <Aello/ECS/Entity.hpp>
 
 #include <array>
 #include <functional>
@@ -32,6 +33,10 @@ private:
     /// @brief Fired whenever a row is selected (including right after New
     ///        Entity)
     std::function<void()> mOnEntitySelected;
+
+    /// @brief Fired by the "To Prefab" button - the owner prompts for a name
+    ///        and calls SceneViewportLayer::convertToPrefab()
+    std::function<void(Entity)> mOnConvertToPrefab;
 
     /// @name World-metadata edit buffers (fixed-size, the editor's convention)
     /// @details Re-synced from the open World's WorldMetadata every frame no ImGui
@@ -60,6 +65,12 @@ public:
     /// @note This callback is called whenever an entity is selected in the panel.
     void setOnEntitySelected(std::function<void()> callback) {
         mOnEntitySelected = std::move(callback);
+    }
+
+    /// @brief Set the callback fired by the "To Prefab" button
+    /// @param callback Takes the entity whose placement to convert
+    void setOnConvertToPrefab(std::function<void(Entity)> callback) {
+        mOnConvertToPrefab = std::move(callback);
     }
 
     /// @brief Draw the panel
