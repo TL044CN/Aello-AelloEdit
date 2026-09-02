@@ -17,17 +17,26 @@
 
 #include <Aello/Renderer/MeshComponent.hpp>
 #include <Aello/Renderer/SpriteComponent.hpp>
+#include <Aello/Resource/AssetId.hpp>
 
 #include <Aello_Physics/Components/Colliders.hpp>
 
 #include <imgui.h>
 
+#include <string>
 #include <typeindex>
 #include <utility>
 
 namespace Aello::Edit {
 
 namespace {
+
+/// @brief An asset reference with its "$"/"%" marker stripped, for display only -
+///        the stored value keeps the marker (it's the canonical on-disk form)
+const char* displayRef(const std::string& ref) {
+    if (ref.empty()) return "(none)";
+    return AssetId::hasReferencePrefix(ref) ? ref.c_str() + 1 : ref.c_str();
+}
 
 bool gSpriteMaterialJustPicked = false;
 
@@ -42,7 +51,7 @@ bool drawSpriteComponent(void* componentPtr, SceneViewportLayer& /*scene*/, Enti
 
     ImGui::TextUnformatted("Material:");
     ImGui::SameLine();
-    ImGui::TextDisabled("%s", sprite.materialPath.empty() ? "(none)" : sprite.materialPath.c_str());
+    ImGui::TextDisabled("%s", displayRef(sprite.materialPath));
     if (ImGui::SmallButton("Select##SpriteMaterial")) {
         MaterialPickerModal::request(getComponentDrawProjectDirectory() / "materials", sprite.materialPath,
                                      [&sprite](std::string picked) {
@@ -71,7 +80,7 @@ bool drawMeshComponent(void* componentPtr, SceneViewportLayer& /*scene*/, Entity
 
     ImGui::TextUnformatted("Mesh:");
     ImGui::SameLine();
-    ImGui::TextDisabled("%s", mesh.mesh.empty() ? "(none)" : mesh.mesh.c_str());
+    ImGui::TextDisabled("%s", displayRef(mesh.mesh));
     if (ImGui::SmallButton("Select##MeshMesh")) {
         MeshPickerModal::request(getComponentDrawProjectDirectory() / "models", mesh.mesh, [&mesh](std::string picked) {
             mesh.mesh = std::move(picked);
@@ -81,7 +90,7 @@ bool drawMeshComponent(void* componentPtr, SceneViewportLayer& /*scene*/, Entity
 
     ImGui::TextUnformatted("Material:");
     ImGui::SameLine();
-    ImGui::TextDisabled("%s", mesh.material.empty() ? "(none)" : mesh.material.c_str());
+    ImGui::TextDisabled("%s", displayRef(mesh.material));
     if (ImGui::SmallButton("Select##MeshMaterial")) {
         MaterialPickerModal::request(getComponentDrawProjectDirectory() / "materials", mesh.material,
                                      [&mesh](std::string picked) {

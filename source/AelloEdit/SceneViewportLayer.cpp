@@ -425,7 +425,9 @@ std::string SceneViewportLayer::getEntityLabel(Entity entity) const {
         const WorldEntityPlacement& placement = mWorldData.entities[i];
         if (placement.prefabPath) {
             if (placement.nameOverride && not placement.nameOverride->empty()) return *placement.nameOverride;
-            return std::filesystem::path(*placement.prefabPath).filename().string();
+            std::string ref = *placement.prefabPath;
+            if (AssetId::hasReferencePrefix(ref)) ref.erase(0, 1);
+            return std::filesystem::path(ref).filename().string();
         }
         return placement.inlineEntity.name.empty() ? "Entity" : placement.inlineEntity.name;
     }
@@ -702,6 +704,10 @@ Entity SceneViewportLayer::addPrimitive(PrimitiveKind kind, PlaneAxis planeAxis)
     const char* stem = primitiveStem(kind);
     const std::string meshId = std::string("mesh.") + stem;
     const std::string materialId = "material.primitive_lit";
+    // Canonical, self-describing form for the MeshComponent's on-disk attributes
+    // (registerAsset() below keeps the bare id form it expects).
+    const std::string meshRef = std::string(1, AssetId::ceIdPrefix) + meshId;
+    const std::string materialRef = std::string(1, AssetId::ceIdPrefix) + materialId;
 
     const std::filesystem::path& projectDir = mResourceManager.getBaseDirectory();
     if (not projectDir.empty()) {
@@ -745,7 +751,7 @@ Entity SceneViewportLayer::addPrimitive(PrimitiveKind kind, PlaneAxis planeAxis)
     mRegistry.get<Transform>(entity) = transform;
     if (placement) placement->inlineEntity.transform = transform;
 
-    add(MeshComponent{{}, meshId, materialId});
+    add(MeshComponent{{}, meshRef, materialRef});
     if (kind == PrimitiveKind::Plane) {
         add(Physics::PlaneCollider{{}, glm::vec3(0.0f, 1.0f, 0.0f), 0.0f});
     } else if (kind == PrimitiveKind::Cube) {
@@ -824,7 +830,7 @@ bool SceneViewportLayer::convertToPrefab(Entity entity, const std::string& prefa
         return false;
     }
 
-    placement->prefabPath = ProjectLayout::friendlyAssetId(path, projectDir);
+    placement->prefabPath = ProjectLayout::canonicalAssetRef(path, projectDir);
     placement->nameOverride = stem;
     placement->transformOverride = data.transform;
     placement->inlineEntity = EntityData{};

@@ -138,6 +138,10 @@ private:
     ///        restart.
     void registerAssetIds();
 
+    /// @brief A row's caption: the file's registered asset ID if it has one,
+    ///        otherwise its project-relative path (full path shown on hover)
+    std::string captionFor(const std::filesystem::path& file) const;
+
     void drawTab(const char* title, std::vector<Row>& rows,
                  const std::function<void(const std::filesystem::path&)>& load,
                  const std::function<void()>& extraHeader = nullptr);

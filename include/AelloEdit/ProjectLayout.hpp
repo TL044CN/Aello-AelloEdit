@@ -57,4 +57,11 @@ const AssetDir* assetDirFor(const std::filesystem::path& file, const std::filesy
 ///        to `projectDir` (matching what ResourceManager::scanDirectory registered)
 std::string friendlyAssetId(const std::filesystem::path& file, const std::filesystem::path& projectDir);
 
+/// @brief The canonical, self-describing reference string a picker should write
+///        to disk for `file`: "$<friendlyAssetId>" when `file` is under a known
+///        ceAssetDirs subdir (so it resolves as a ResourceManager id), otherwise
+///        "%<project-relative path>". See Aello::AssetId::fromString /
+///        toCanonicalString.
+std::string canonicalAssetRef(const std::filesystem::path& file, const std::filesystem::path& projectDir);
+
 } // namespace Aello::Edit::ProjectLayout

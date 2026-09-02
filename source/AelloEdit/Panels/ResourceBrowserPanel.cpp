@@ -105,6 +105,13 @@ void ResourceBrowserPanel::registerAssetIds() {
     }
 }
 
+std::string ResourceBrowserPanel::captionFor(const std::filesystem::path& file) const {
+    if (auto id = mResourceManager.findIdForPath(file)) return *id;
+    std::error_code ec;
+    std::filesystem::path relative = std::filesystem::relative(file, mProjectDir, ec);
+    return (ec || relative.empty()) ? file.filename().string() : relative.generic_string();
+}
+
 void ResourceBrowserPanel::rebuildRows() {
     registerAssetIds();
 
@@ -125,16 +132,15 @@ void ResourceBrowserPanel::rebuildRows() {
                                                    mResourceManager.getImageDecoders());
         debugAtlas.addSource(key, tex, glm::uvec2(iconPx, iconPx));
         materialPending.push_back(Pending{
-            key,
-            Row{material->getPath().filename().string(), IconKind::Material, true, true,{}, material->getPath()}});
+            key, Row{captionFor(material->getPath()), IconKind::Material, true, true, {}, material->getPath()}});
     }
 
     std::vector<Pending> texturePending;
     for (const auto& texture : mResourceManager.getLoaded<ITextureAsset>()) {
         std::string key = "texture:" + texture->getPath().string();
         debugAtlas.addSource(key, texture, glm::uvec2(iconPx, iconPx));
-        texturePending.push_back(Pending{
-            key, Row{texture->getPath().filename().string(), IconKind::Texture, true, true,{}, texture->getPath()}});
+        texturePending.push_back(
+            Pending{key, Row{captionFor(texture->getPath()), IconKind::Texture, true, true, {}, texture->getPath()}});
     }
 
     std::vector<Pending> atlasPending;
@@ -144,8 +150,8 @@ void ResourceBrowserPanel::rebuildRows() {
             std::make_shared<ITextureAsset>(atlas->getWidth(), atlas->getHeight(), ITexture::Format::RGBA8,
                                             *atlas->getPixels(), mResourceManager.getImageDecoders());
         debugAtlas.addSource(key, wholeCanvas, glm::uvec2(iconPx, iconPx));
-        atlasPending.push_back(Pending{
-            key, Row{atlas->getPath().filename().string(), IconKind::Texture, true, true,{}, atlas->getPath()}});
+        atlasPending.push_back(
+            Pending{key, Row{captionFor(atlas->getPath()), IconKind::Texture, true, true, {}, atlas->getPath()}});
     }
 
     std::vector<Pending> fontPending;
@@ -156,22 +162,20 @@ void ResourceBrowserPanel::rebuildRows() {
                                                    mResourceManager.getImageDecoders());
         debugAtlas.addSource(key, tex, glm::uvec2(iconPx, iconPx));
         fontPending.push_back(
-            Pending{key, Row{font->getPath().filename().string(), IconKind::Font, true, true,{}, font->getPath()}});
+            Pending{key, Row{captionFor(font->getPath()), IconKind::Font, true, true, {}, font->getPath()}});
     }
 
     std::vector<Row> meshRows;
     for (const auto& mesh : mResourceManager.getLoaded<IMeshAsset>())
-        meshRows.push_back(Row{mesh->getPath().filename().string(), IconKind::Mesh, true, false,{}, mesh->getPath()});
+        meshRows.push_back(Row{captionFor(mesh->getPath()), IconKind::Mesh, true, false, {}, mesh->getPath()});
 
     std::vector<Row> entityRows;
     for (const auto& entity : mResourceManager.getLoaded<IEntityAsset>())
-        entityRows.push_back(
-            Row{entity->getPath().filename().string(), IconKind::Entity, true, false,{}, entity->getPath()});
+        entityRows.push_back(Row{captionFor(entity->getPath()), IconKind::Entity, true, false, {}, entity->getPath()});
 
     std::vector<Row> soundRows;
     for (const auto& audio : mResourceManager.getLoaded<IAudioAsset>())
-        soundRows.push_back(
-            Row{audio->getPath().filename().string(), IconKind::Sound, true, false,{}, audio->getPath()});
+        soundRows.push_back(Row{captionFor(audio->getPath()), IconKind::Sound, true, false, {}, audio->getPath()});
 
     Aello::GUI::DebugPreviewAtlasHandle newHandle = debugAtlas.build(mRenderer);
 
@@ -183,7 +187,7 @@ void ResourceBrowserPanel::rebuildRows() {
             rows.push_back(std::move(p.row));
         }
         return rows;
-        };
+    };
 
     mMaterialRows = toRows(std::move(materialPending));
     mTextureRows = toRows(std::move(texturePending));
@@ -208,18 +212,18 @@ void ResourceBrowserPanel::rebuildRows() {
     auto shaderMatch = [](const auto& p) {
         std::string ext = lowerExtension(p);
         return ext == ".hlsl" || ext == ".vert" || ext == ".frag" || ext == ".geom" || ext == ".comp" || ext == ".glsl";
-        };
+    };
     for (const auto& file : filesUnder(mProjectDir / "shaders", shaderMatch)) {
-        mShaderRows.push_back(Row{file.filename().string(), IconKind::Shader, true, false,{}, file});
+        mShaderRows.push_back(Row{captionFor(file), IconKind::Shader, true, false, {}, file});
     }
 
     auto appendUnloaded = [](std::vector<Row>& rows, const std::vector<std::filesystem::path>& files,
                              const std::unordered_set<std::string>& loadedNames, IconKind kind) {
-                                 for (const auto& file : files) {
-                                     if (loadedNames.contains(file.filename().string())) continue;
-                                     rows.push_back(Row{file.filename().string(), kind, false, false,{}, file});
-                                 }
-        };
+        for (const auto& file : files) {
+            if (loadedNames.contains(file.filename().string())) continue;
+            rows.push_back(Row{file.filename().string(), kind, false, false, {}, file});
+        }
+    };
 
     appendUnloaded(mMaterialRows,
                    filesUnder(mProjectDir / "materials",
@@ -231,7 +235,7 @@ void ResourceBrowserPanel::rebuildRows() {
     auto textureMatch = [](const auto& p) {
         std::string ext = lowerExtension(p);
         return ext == ".png" || ext == ".jpg" || ext == ".jpeg";
-        };
+    };
     std::unordered_set<std::string> loadedTextureNames = loadedFilenames(mResourceManager.getLoaded<ITextureAsset>());
     appendUnloaded(mTextureRows, filesUnder(mProjectDir / "textures", textureMatch), loadedTextureNames,
                    IconKind::Texture);

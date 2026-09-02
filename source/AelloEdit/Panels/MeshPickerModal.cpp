@@ -12,6 +12,8 @@
 
 #include "AelloEdit/ProjectLayout.hpp"
 
+#include <Aello/Resource/AssetId.hpp>
+
 #include <imgui.h>
 
 #include <algorithm>
@@ -86,7 +88,7 @@ void draw() {
 
     if (not picked.empty()) {
         Callback callback = gPicker.callback;
-        std::string ref = ProjectLayout::friendlyAssetId(picked, gPicker.modelsDir.parent_path());
+        std::string ref = ProjectLayout::canonicalAssetRef(picked, gPicker.modelsDir.parent_path());
         ImGui::CloseCurrentPopup();
         ImGui::EndPopup();
         gPicker = PendingPicker{};
@@ -101,6 +103,9 @@ void draw() {
     if (ImGui::Button("Use")) {
         Callback callback = gPicker.callback;
         std::string value = gPicker.manualEntry.data();
+        if (not value.empty() && not AssetId::hasReferencePrefix(value)) {
+            value = AssetId::fromString(value).toCanonicalString();
+        }
         ImGui::CloseCurrentPopup();
         ImGui::EndPopup();
         gPicker = PendingPicker{};

@@ -10,6 +10,7 @@
  */
 #include "AelloEdit/ProjectLayout.hpp"
 
+#include <Aello/Resource/AssetId.hpp>
 #include <Aello/Resource/ResourceManager.hpp>
 
 #include <sstream>
@@ -44,6 +45,16 @@ std::string friendlyAssetId(const std::filesystem::path& file, const std::filesy
     std::error_code ec;
     std::filesystem::path relative = std::filesystem::relative(file, projectDir, ec);
     return (ec || relative.empty()) ? file.string() : relative.generic_string();
+}
+
+std::string canonicalAssetRef(const std::filesystem::path& file, const std::filesystem::path& projectDir) {
+    if (assetDirFor(file, projectDir)) {
+        return std::string(1, Aello::AssetId::ceIdPrefix) + friendlyAssetId(file, projectDir);
+    }
+    std::error_code ec;
+    std::filesystem::path relative = std::filesystem::relative(file, projectDir, ec);
+    std::string path = (ec || relative.empty()) ? file.generic_string() : relative.generic_string();
+    return std::string(1, Aello::AssetId::cePathPrefix) + path;
 }
 
 } // namespace Aello::Edit::ProjectLayout

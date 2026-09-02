@@ -437,7 +437,7 @@ void ChromeLayer::onUpdate(float /*deltaTime*/, IRenderer& renderer) {
     if (mPendingPrefabPlacement) {
         std::filesystem::path path = std::move(*mPendingPrefabPlacement);
         mPendingPrefabPlacement.reset();
-        std::string prefabRef = ProjectLayout::friendlyAssetId(path, mResourceBrowser.getProjectDirectory());
+        std::string prefabRef = ProjectLayout::canonicalAssetRef(path, mResourceBrowser.getProjectDirectory());
         try {
             Entity entity = mSceneViewport.placePrefab(prefabRef, renderer);
             mSceneViewport.select(entity);

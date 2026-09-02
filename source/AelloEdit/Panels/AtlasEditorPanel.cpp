@@ -11,6 +11,8 @@
  */
 #include "AelloEdit/Panels/AtlasEditorPanel.hpp"
 
+#include "AelloEdit/ProjectLayout.hpp"
+
 #include <Aello/Core/Logger.hpp>
 #include <Aello/Platform/Vulkan/VulkanTexture.hpp>
 #include <Aello/Renderer/IPipeline.hpp>
@@ -36,6 +38,17 @@ void copyToBuffer(std::array<char, 128>& buffer, const std::string& text) {
     buffer[n] = '\0';
 }
 
+/// @brief Apply the atlas-editor id-marker convention to a name typed into a
+///        Tile/Line name field: a name the user already marked ("$x" / "#x") is
+///        kept as-is; a bare name that replaces an existing bare id stays bare
+///        (don't silently promote a hand-written manifest's ids); any other bare
+///        name is made relative ("$name", which resolves to "<atlasStem>.name").
+std::string markAtlasMemberId(const std::string& entered, const std::string& existingId) {
+    if (entered.empty() || entered.front() == '$' || entered.front() == '#') return entered;
+    bool existingIsBare = not existingId.empty() && existingId.front() != '$' && existingId.front() != '#';
+    return existingIsBare ? entered : "$" + entered;
+}
+
 } // namespace
 
 namespace Aello::Edit {
@@ -50,7 +63,7 @@ void AtlasEditorPanel::open(const std::filesystem::path& texturePath) {
         return;
     }
 
-    mImagePathForXml = texturePath.string();
+    mImagePathForXml = ProjectLayout::canonicalAssetRef(texturePath, mProjectDir);
     mTileWidth = 16;
     mTileHeight = 16;
     mTiles.clear();
@@ -260,6 +273,7 @@ void AtlasEditorPanel::drawCanvas() {
         ImGui::SetNextItemWidth(200.0f);
         bool confirmed =
             ImGui::InputText("Name", mTileNameBuf.data(), mTileNameBuf.size(), ImGuiInputTextFlags_EnterReturnsTrue);
+        ImGui::TextDisabled("$name / bare = relative (<atlas>.name),  #name = absolute");
         if ((ImGui::Button("Confirm") || confirmed) && mPendingTileCell) {
             std::string name = mTileNameBuf.data();
             if (not name.empty()) {
@@ -267,9 +281,9 @@ void AtlasEditorPanel::drawCanvas() {
                     return tile.col == mPendingTileCell->first && tile.row == mPendingTileCell->second;
                 });
                 if (it != mTiles.end())
-                    it->id = name;
+                    it->id = markAtlasMemberId(name, it->id);
                 else
-                    mTiles.push_back({name, mPendingTileCell->first, mPendingTileCell->second});
+                    mTiles.push_back({markAtlasMemberId(name, {}), mPendingTileCell->first, mPendingTileCell->second});
             }
             ImGui::CloseCurrentPopup();
         }
@@ -293,8 +307,9 @@ void AtlasEditorPanel::drawCanvas() {
         ImGui::SetNextItemWidth(200.0f);
         ImGui::InputFloat("Frame Duration (s)", &mLineFrameDuration, 0.01f, 0.1f, "%.3f");
         ImGui::Checkbox("Loop", &mLineLoop);
+        ImGui::TextDisabled("$name / bare = relative (<atlas>.name),  #name = absolute");
         if ((ImGui::Button("Confirm") || confirmed) && mPendingLineRange) {
-            std::string name = mLineNameBuf.data();
+            std::string name = markAtlasMemberId(mLineNameBuf.data(), {});
             if (not name.empty()) {
                 mLines.push_back({name, mPendingLineRange->second, mPendingLineRange->first, mPendingLineCount,
                                   mLineFrameDuration, mLineLoop});
@@ -330,11 +345,21 @@ void AtlasEditorPanel::drawSidebar() {
                                            : "Click the run's first cell");
     }
 
+    const std::string atlasStem = mEditPath.empty() ? std::string(mSaveNameBuf.data()) : mEditPath.stem().string();
+    auto resolvedHint = [&](const std::string& rawId) {
+        std::string resolved = ITextureAtlasAsset::resolveMemberId(rawId, atlasStem);
+        if (resolved != rawId) {
+            ImGui::SameLine();
+            ImGui::TextDisabled("-> %s", resolved.c_str());
+        }
+    };
+
     ImGui::Separator();
     ImGui::TextDisabled("Tiles (%d)", static_cast<int>(mTiles.size()));
     for (std::size_t i = 0; i < mTiles.size();) {
         ImGui::PushID(static_cast<int>(i));
         ImGui::Text("%s (%u,%u)", mTiles[i].id.c_str(), mTiles[i].col, mTiles[i].row);
+        resolvedHint(mTiles[i].id);
         ImGui::SameLine();
         bool removed = ImGui::SmallButton("Remove");
         ImGui::PopID();
@@ -350,6 +375,7 @@ void AtlasEditorPanel::drawSidebar() {
         ImGui::PushID(1000 + static_cast<int>(i));
         ImGui::Text("%s row %u [%u..%u]", mLines[i].id.c_str(), mLines[i].row, mLines[i].startCol,
                     mLines[i].startCol + mLines[i].frameCount - 1);
+        resolvedHint(mLines[i].id);
         ImGui::SameLine();
         bool removed = ImGui::SmallButton("Remove");
         ImGui::PopID();
