@@ -54,11 +54,12 @@ public:
         : mLinePipelineDesc(linePipelineDesc), mFillPipelineDesc(fillPipelineDesc) {}
 
     void onInit(Aello::IRenderer& renderer) override;
-    /// @brief Draw the wireframe geometry (bind mLinePipelineDesc's pipeline first)
     void onRender(Aello::IPipeline& linePipeline) override;
-    /// @brief Draw the selected camera's translucent volume (bind the fill pipeline first)
-    void renderFill(Aello::IPipeline& fillPipeline);
     void onDestroy(Aello::IRenderer& renderer) override;
+
+    /// @brief Draw the selected camera's translucent volume fill
+    /// @param fillPipeline The alpha-blend fill pipeline, already bound by the caller
+    void renderFill(Aello::IPipeline& fillPipeline);
 
     /// @brief Regenerate the gizmo geometry from the registry's current camera
     ///        components (pose from each camera's Transform, aspect from the caller)

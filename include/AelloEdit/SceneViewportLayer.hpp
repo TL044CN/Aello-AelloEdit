@@ -174,14 +174,17 @@ private:
 
     /// @brief Rebuild the light-gizmo wireframe geometry if the lights or the
     ///        selection changed since last frame
+    /// @param renderer The renderer to (re)allocate the gizmo vertex buffer against
     void refreshLightGizmos(IRenderer& renderer);
 
     /// @brief Rebuild the collider-gizmo wireframe if the selection or the
     ///        selected entity's collider/Transform changed since last frame
+    /// @param renderer The renderer to (re)allocate the gizmo vertex buffer against
     void refreshColliderGizmos(IRenderer& renderer);
 
     /// @brief Rebuild the camera-gizmo geometry if the camera set, the selection
     ///        or the viewport aspect ratio changed since last frame
+    /// @param renderer The renderer to (re)allocate the gizmo vertex buffers against
     void refreshCameraGizmos(IRenderer& renderer);
 
     /// @brief Write every reflected component on `entity` back into its inline
@@ -374,10 +377,12 @@ public:
     /// @brief Get whether `entity` has a RenderableRef component
     bool hasRenderable(Entity entity);
 
-    /// @brief Whether `entity`'s renderable should be drawn in the viewport right
-    ///        now - honours its placement's editorHidden / playHidden flags (see
-    ///        the Scene panel's per-entity visibility toggles) against the current
-    ///        play state. Entities with no placement are always visible.
+    /// @brief Whether `entity`'s renderable should be drawn in the viewport right now
+    /// @details Honours its placement's editorHidden / playHidden flags (see the
+    ///          Scene panel's per-entity visibility toggles) against the current
+    ///          play state. Entities with no placement are always visible.
+    /// @param entity The entity to test
+    /// @return True if the entity's renderable should be drawn this frame
     bool isEntityViewportVisible(Entity entity);
 
     /// @brief Create a new blank entity (a Transform only, at the origin) and
