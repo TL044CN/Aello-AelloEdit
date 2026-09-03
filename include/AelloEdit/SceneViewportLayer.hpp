@@ -11,6 +11,7 @@
  */
 #pragma once
 
+#include "AelloEdit/CameraGizmoRenderable.hpp"
 #include "AelloEdit/ColliderGizmoRenderable.hpp"
 #include "AelloEdit/GizmoCubeRenderable.hpp"
 #include "AelloEdit/GridRenderable.hpp"
@@ -40,7 +41,6 @@
 namespace Aello {
 
 class ICamera;
-class VulkanPerspectiveCamera;
 class OrbitCameraController;
 class IRenderTarget;
 class IPipeline;
@@ -128,8 +128,7 @@ private:
     std::vector<PlaySnapshotEntry> mPlaySnapshot;
 
     std::shared_ptr<IRenderTarget> mRenderTarget;
-    OrbitCameraController* mOrbitController = nullptr;     ///< Non-owning - owned by ILayer::mCameraController
-    VulkanPerspectiveCamera* mPerspectiveCamera = nullptr; ///< Non-owning - the concrete camera, for its fov/near/far
+    OrbitCameraController* mOrbitController = nullptr; ///< Non-owning - owned by ILayer::mCameraController
 
     /// @brief The viewport's own reference grid - built once in onAttach(),
     ///        rendered directly in onShadowPass() outside the Registry/
@@ -156,6 +155,14 @@ private:
     std::unique_ptr<RColliderGizmos> mColliderGizmos;
     std::size_t mColliderGizmoSignature = 0;
 
+    /// @brief Frustum / view-box gizmos for the scene's camera entities - rebuilt
+    ///        in onUpdate() when the camera set, the selection or the viewport
+    ///        aspect changed. Wireframe shares mLightGizmoPipeline; the selected
+    ///        camera's translucent volume fill uses mCameraGizmoFillPipeline.
+    std::unique_ptr<RCameraGizmos> mCameraGizmos;
+    std::shared_ptr<IPipeline> mCameraGizmoFillPipeline;
+    std::size_t mCameraGizmoSignature = 0;
+
     /// @brief The actual open-world logic, run once it's safe to (see this
     ///        class's own doc comment on mPendingOpenPath)
     void applyOpenWorld(const std::filesystem::path& path, IRenderer& renderer);
@@ -172,6 +179,10 @@ private:
     /// @brief Rebuild the collider-gizmo wireframe if the selection or the
     ///        selected entity's collider/Transform changed since last frame
     void refreshColliderGizmos(IRenderer& renderer);
+
+    /// @brief Rebuild the camera-gizmo geometry if the camera set, the selection
+    ///        or the viewport aspect ratio changed since last frame
+    void refreshCameraGizmos(IRenderer& renderer);
 
     /// @brief Write every reflected component on `entity` back into its inline
     ///        placement and mark the scene dirty - the persistence half of an
@@ -362,6 +373,12 @@ public:
 
     /// @brief Get whether `entity` has a RenderableRef component
     bool hasRenderable(Entity entity);
+
+    /// @brief Whether `entity`'s renderable should be drawn in the viewport right
+    ///        now - honours its placement's editorHidden / playHidden flags (see
+    ///        the Scene panel's per-entity visibility toggles) against the current
+    ///        play state. Entities with no placement are always visible.
+    bool isEntityViewportVisible(Entity entity);
 
     /// @brief Create a new blank entity (a Transform only, at the origin) and
     ///        add a matching inline placement to mWorldData

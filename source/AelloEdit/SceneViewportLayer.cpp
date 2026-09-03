@@ -14,13 +14,14 @@
 #include "AelloEdit/MaterialScaffold.hpp"
 #include "AelloEdit/ProjectLayout.hpp"
 
+#include <Aello/Camera/CameraBuilder.hpp>
 #include <Aello/Camera/ICamera.hpp>
 #include <Aello/Camera/OrbitCameraController.hpp>
 #include <Aello/Core/Id.hpp>
 #include <Aello/Core/Logger.hpp>
 #include <Aello/ECS/Transform.hpp>
-#include <Aello/Platform/Vulkan/VulkanPerspectiveCamera.hpp>
 #include <Aello/Renderer/BoundingSphere.hpp>
+#include <Aello/Renderer/CameraComponents.hpp>
 #include <Aello/Renderer/IPipeline.hpp>
 #include <Aello/Renderer/IRenderTarget.hpp>
 #include <Aello/Renderer/IRenderer.hpp>
@@ -53,15 +54,26 @@
 
 namespace Aello::Edit {
 
+namespace {
+/// @brief The editor viewport's own orbit camera - its projection is fixed, so
+///        these also feed getGizmoGlProjection()'s ImGuizmo matrix
+constexpr float ceViewportCameraFovYDegrees = 50.0f;
+constexpr float ceViewportCameraNear = 0.05f;
+constexpr float ceViewportCameraFar = 200.0f;
+} // namespace
+
 SceneViewportLayer::SceneViewportLayer(uint32_t widthPx, uint32_t heightPx, ResourceManager& resourceManager)
     : mResourceManager(resourceManager), mWidthPx(widthPx), mHeightPx(heightPx) {}
 
 void SceneViewportLayer::onAttach(IRenderer& renderer) {
     mRenderTarget = renderer.createColorRenderTarget(mWidthPx, mHeightPx, glm::vec4(0.05f, 0.05f, 0.07f, 1.0f));
 
-    float aspect = static_cast<float>(mWidthPx) / static_cast<float>(mHeightPx);
-    auto camera = std::make_shared<VulkanPerspectiveCamera>(50.0f, aspect, 0.05f, 200.0f);
-    mPerspectiveCamera = camera.get();
+    auto camera = CameraBuilder{}
+                      .perspective()
+                      .fovY(ceViewportCameraFovYDegrees)
+                      .aspectRatio(getAspectRatio())
+                      .nearFar(ceViewportCameraNear, ceViewportCameraFar)
+                      .build();
 
     auto controller = std::make_unique<OrbitCameraController>(camera, glm::vec3(0.0f), 8.0f, 0.0f, glm::radians(20.0f));
     mOrbitController = controller.get();
@@ -109,6 +121,18 @@ void SceneViewportLayer::onAttach(IRenderer& renderer) {
 
     mColliderGizmos = std::make_unique<RColliderGizmos>(mLightGizmoPipeline->getDescriptor());
     mColliderGizmos->onInit(renderer);
+
+    auto gizmoFillFragmentShader = renderer.loadShader(IShader::Stage::Fragment, AssetId{"shader.gizmo_fill_frag"});
+    PipelineDesc cameraGizmoFillPipelineDesc = PipelineDesc{}
+                                                   .withShader(gizmoVertexShader)
+                                                   .withShader(gizmoFillFragmentShader)
+                                                   .withCullMode(CullMode::None)
+                                                   .withBlendMode(BlendMode::Alpha)
+                                                   .withDepthWrite(false);
+    mCameraGizmoFillPipeline = renderer.createOffscreenPipeline(cameraGizmoFillPipelineDesc, *mRenderTarget);
+    mCameraGizmos = std::make_unique<RCameraGizmos>(mLightGizmoPipeline->getDescriptor(),
+                                                    mCameraGizmoFillPipeline->getDescriptor());
+    mCameraGizmos->onInit(renderer);
 }
 
 void SceneViewportLayer::onDetach() {}
@@ -119,6 +143,7 @@ void SceneViewportLayer::onDestroy(IRenderer& renderer) {
     if (mGizmo) mGizmo->onDestroy(renderer);
     if (mLightGizmos) mLightGizmos->onDestroy(renderer);
     if (mColliderGizmos) mColliderGizmos->onDestroy(renderer);
+    if (mCameraGizmos) mCameraGizmos->onDestroy(renderer);
 }
 
 void SceneViewportLayer::onRender(IRenderer& /*renderer*/) {}
@@ -126,7 +151,10 @@ void SceneViewportLayer::onRender(IRenderer& /*renderer*/) {}
 void SceneViewportLayer::onShadowPass(IRenderer& renderer) {
     if (not mRenderTarget) return;
     renderer.beginOffscreenPass(*mRenderTarget);
-    if (hasWorldOpen()) renderEntities(mRegistry, renderer);
+    if (hasWorldOpen())
+        renderEntities(mRegistry, renderer, [this](Entity entity) {
+            return isEntityViewportVisible(entity);
+        });
     if (mGrid && mGridPipeline) {
         mGridPipeline->bind(renderer);
         pushCameraTo(*mGridPipeline, renderer);
@@ -138,7 +166,14 @@ void SceneViewportLayer::onShadowPass(IRenderer& renderer) {
         pushCameraTo(*mLightGizmoPipeline, renderer);
         if (mLightGizmos) mLightGizmos->onRender(*mLightGizmoPipeline);
         if (mColliderGizmos) mColliderGizmos->onRender(*mLightGizmoPipeline);
+        if (mCameraGizmos) mCameraGizmos->onRender(*mLightGizmoPipeline);
         mLightGizmoPipeline->unbind(renderer);
+    }
+    if (hasWorldOpen() && mCameraGizmoFillPipeline && mCameraGizmos) {
+        mCameraGizmoFillPipeline->bind(renderer);
+        pushCameraTo(*mCameraGizmoFillPipeline, renderer);
+        mCameraGizmos->renderFill(*mCameraGizmoFillPipeline);
+        mCameraGizmoFillPipeline->unbind(renderer);
     }
     if (mGizmo && mGizmoPipeline) {
         mGizmoPipeline->bind(renderer);
@@ -178,17 +213,22 @@ void SceneViewportLayer::onUpdate(float deltaTime, IRenderer& renderer) {
     if (mGizmo && getCamera()) mGizmo->updatePlacement(*getCamera());
 
     if (hasWorldOpen()) {
-        if (mPlayState == PlayState::Playing && mPhysics) {
-            mPhysics->step(std::min(deltaTime, 0.05f)); // clamp - no substepping
-            for (Entity entity : mLiveEntities)
-                syncTransformToRenderable(entity);
-            markLightsDirty();
+        if (mPlayState == PlayState::Playing) {
+            // Play honours the world's authored active camera; stop() restores the orbit cam.
+            updateCameraFromRegistry(mRegistry, getAspectRatio());
+            if (mPhysics) {
+                mPhysics->step(std::min(deltaTime, 0.05f)); // clamp - no substepping
+                for (Entity entity : mLiveEntities)
+                    syncTransformToRenderable(entity);
+                markLightsDirty();
+            }
         }
         updateLightsFromRegistry(mRegistry);
         ensureViewportLighting();
         updateEntities(mRegistry, deltaTime);
         refreshLightGizmos(renderer);
         refreshColliderGizmos(renderer);
+        refreshCameraGizmos(renderer);
     }
 }
 
@@ -300,6 +340,42 @@ void SceneViewportLayer::refreshColliderGizmos(IRenderer& renderer) {
     mColliderGizmos->rebuild(renderer, mRegistry, mSelectedEntity);
 }
 
+void SceneViewportLayer::refreshCameraGizmos(IRenderer& renderer) {
+    if (not mCameraGizmos) return;
+
+    std::size_t signature = 1469598103934665603ull;
+    auto mix = [&signature](float value) {
+        signature ^= static_cast<std::size_t>(static_cast<long long>(value * 64.0f));
+        signature *= 1099511628211ull;
+    };
+    auto mixCamera = [&](Entity entity, float a, float nearPlane, float farPlane) {
+        mix(static_cast<float>(entity.index + 1));
+        if (const Transform* transform = mRegistry.tryGet<Transform>(entity)) {
+            mix(transform->position.x);
+            mix(transform->position.y);
+            mix(transform->position.z);
+            mix(transform->orientation.x + transform->orientation.y + transform->orientation.z +
+                transform->orientation.w);
+        }
+        mix(a);
+        mix(nearPlane);
+        mix(farPlane);
+    };
+    mRegistry.each<PerspectiveCameraComponent>([&](Entity e, PerspectiveCameraComponent& c) {
+        mixCamera(e, c.fovYDegrees, c.nearPlane, c.farPlane);
+    });
+    mRegistry.each<OrthographicCameraComponent>([&](Entity e, OrthographicCameraComponent& c) {
+        mixCamera(e, c.orthographicSize, c.nearPlane, c.farPlane);
+    });
+    if (mSelectedEntity) mix(static_cast<float>(mSelectedEntity->index + 1) * 7.0f);
+    mix(getAspectRatio() * 1000.0f);
+
+    if (signature == mCameraGizmoSignature) return;
+    mCameraGizmoSignature = signature;
+    renderer.waitIdle();
+    mCameraGizmos->rebuild(renderer, mRegistry, mSelectedEntity, getAspectRatio());
+}
+
 bool SceneViewportLayer::onCursorMove(const CursorEvent& /*event*/) {
     return false;
 }
@@ -325,6 +401,8 @@ void SceneViewportLayer::teardownOpenWorld(IRenderer& renderer) {
     mPlayState = PlayState::Stopped;
     mPlaySnapshot.clear();
     mPhysics.reset();
+    clearRegistryCamera();
+    setCamera(mOrbitController->getCamera());
     destroyEntities(mRegistry, renderer);
     for (Entity entity : mLiveEntities) {
         if (mRegistry.isValid(entity)) mRegistry.destroy(entity);
@@ -379,6 +457,11 @@ void SceneViewportLayer::stop() {
     mPlaySnapshot.clear();
     mPlayState = PlayState::Stopped;
     markLightsDirty();
+
+    // Hand the viewport back to the editor's orbit camera (Play may have swapped
+    // in a world-authored camera via updateCameraFromRegistry()).
+    clearRegistryCamera();
+    setCamera(mOrbitController->getCamera());
 }
 
 void SceneViewportLayer::applyOpenWorld(const std::filesystem::path& path, IRenderer& renderer) {
@@ -443,6 +526,12 @@ WorldEntityPlacement* SceneViewportLayer::getPlacement(Entity entity) {
 
 bool SceneViewportLayer::hasRenderable(Entity entity) {
     return mRegistry.tryGet<RenderableRef>(entity) != nullptr;
+}
+
+bool SceneViewportLayer::isEntityViewportVisible(Entity entity) {
+    const WorldEntityPlacement* placement = getPlacement(entity);
+    if (not placement) return true;
+    return mPlayState == PlayState::Playing ? not placement->playHidden : not placement->editorHidden;
 }
 
 void SceneViewportLayer::syncTransformToRenderable(Entity entity) {
@@ -537,9 +626,8 @@ void SceneViewportLayer::fitColliderToMesh(Entity entity) {
 }
 
 std::optional<glm::mat4> SceneViewportLayer::getGizmoGlProjection(float imageAspect) const {
-    if (not mPerspectiveCamera) return std::nullopt;
-    return glm::perspective(glm::radians(mPerspectiveCamera->getFovY()), imageAspect, mPerspectiveCamera->getNear(),
-                            mPerspectiveCamera->getFar());
+    return glm::perspective(glm::radians(ceViewportCameraFovYDegrees), imageAspect, ceViewportCameraNear,
+                            ceViewportCameraFar);
 }
 
 std::optional<SceneViewportLayer::PickHit> SceneViewportLayer::pickEntityAtNdc(float ndcX, float ndcY) {

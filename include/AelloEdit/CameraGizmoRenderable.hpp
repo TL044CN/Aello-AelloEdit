@@ -1,0 +1,74 @@
+/**
+ * @file CameraGizmoRenderable.hpp
+ * @author Shodan
+ * @brief Wireframe + selection-fill editor gizmos for ECS camera entities - a
+ *        frustum for perspective cameras, a view box for orthographic ones, plus
+ *        a small camera body
+ * @version 0.1
+ * @date 2026-09-03
+ *
+ * @copyright Copyright (c) 2026
+ *
+ */
+#pragma once
+
+#include <Aello/ECS/Entity.hpp>
+#include <Aello/Renderer/IRenderable.hpp>
+#include <Aello/Renderer/PipelineDesc.hpp>
+#include <Aello/Renderer/VertexBuffer.hpp>
+
+#include <cstdint>
+#include <memory>
+#include <optional>
+
+namespace Aello {
+
+class Registry;
+
+} // namespace Aello
+
+namespace Aello::Edit {
+
+/// @brief The camera gizmos for every camera entity in the scene, rebuilt (see
+///        rebuild()) when the camera set, the selection or the viewport aspect
+///        changes. Rendered directly in SceneViewportLayer::onShadowPass(),
+///        outside the RenderableRef path - never an ECS entity, never saved.
+/// @details Two vertex buffers: an always-drawn LineList wireframe (frustum /
+///          view box / camera body, dimmed unless selected) sharing the light-
+///          gizmo pipeline, and a TriangleList translucent fill of the selected
+///          camera's volume on a separate alpha-blend pipeline.
+class RCameraGizmos : public Aello::IRenderable {
+private:
+    Aello::ResolvedPipelineDesc mLinePipelineDesc;
+    Aello::ResolvedPipelineDesc mFillPipelineDesc;
+    std::unique_ptr<Aello::VertexBuffer> mLineBuffer;
+    std::unique_ptr<Aello::VertexBuffer> mFillBuffer;
+    uint32_t mLineVertexCount = 0;
+    uint32_t mFillVertexCount = 0;
+
+public:
+    /// @param linePipelineDesc The LineList gizmo pipeline (shared with RLightGizmos)
+    /// @param fillPipelineDesc The TriangleList alpha-blend pipeline for the fill
+    RCameraGizmos(const Aello::ResolvedPipelineDesc& linePipelineDesc,
+                  const Aello::ResolvedPipelineDesc& fillPipelineDesc)
+        : mLinePipelineDesc(linePipelineDesc), mFillPipelineDesc(fillPipelineDesc) {}
+
+    void onInit(Aello::IRenderer& renderer) override;
+    /// @brief Draw the wireframe geometry (bind mLinePipelineDesc's pipeline first)
+    void onRender(Aello::IPipeline& linePipeline) override;
+    /// @brief Draw the selected camera's translucent volume (bind the fill pipeline first)
+    void renderFill(Aello::IPipeline& fillPipeline);
+    void onDestroy(Aello::IRenderer& renderer) override;
+
+    /// @brief Regenerate the gizmo geometry from the registry's current camera
+    ///        components (pose from each camera's Transform, aspect from the caller)
+    /// @param renderer Used to (re)allocate the vertex buffers
+    /// @param registry The scene registry to read camera components from
+    /// @param selected The selected entity - its camera draws highlighted and
+    ///                 gets the translucent fill; std::nullopt for none
+    /// @param aspectRatio The viewport width / height the frustum is shaped for
+    void rebuild(Aello::IRenderer& renderer, Aello::Registry& registry, std::optional<Aello::Entity> selected,
+                 float aspectRatio);
+};
+
+} // namespace Aello::Edit

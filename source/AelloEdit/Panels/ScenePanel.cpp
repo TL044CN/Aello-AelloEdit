@@ -116,7 +116,27 @@ void ScenePanel::draw() {
     for (Entity entity : mScene->getEntities()) {
         std::string label = mScene->getEntityLabel(entity);
         bool isSelected = selected.has_value() && *selected == entity;
+        WorldEntityPlacement* rowPlacement = mScene->getPlacement(entity);
         ImGui::PushID(static_cast<int>(entity.index));
+
+        if (rowPlacement) {
+            bool editorVisible = not rowPlacement->editorHidden;
+            if (ImGui::Checkbox("##editorVisible", &editorVisible)) {
+                rowPlacement->editorHidden = not editorVisible;
+                mScene->markSceneDirty();
+            }
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("Visible in the editor viewport");
+            ImGui::SameLine();
+
+            bool playVisible = not rowPlacement->playHidden;
+            if (ImGui::Checkbox("##playVisible", &playVisible)) {
+                rowPlacement->playHidden = not playVisible;
+                mScene->markSceneDirty();
+            }
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("Visible while Play is running");
+            ImGui::SameLine();
+        }
+
         if (ImGui::Selectable(label.c_str(), isSelected)) {
             mScene->select(entity);
             if (mOnEntitySelected) mOnEntitySelected();
