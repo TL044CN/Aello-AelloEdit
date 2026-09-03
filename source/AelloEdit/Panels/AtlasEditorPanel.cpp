@@ -407,9 +407,8 @@ void AtlasEditorPanel::drawSidebar() {
             std::filesystem::create_directories(path.parent_path());
 
             AtlasManifestSpec spec;
-            spec.imagePath = mImagePathForXml;
-            spec.tileWidth = static_cast<uint32_t>(mTileWidth);
-            spec.tileHeight = static_cast<uint32_t>(mTileHeight);
+            spec.image(mImagePathForXml)
+                .tileSize(static_cast<uint32_t>(mTileWidth), static_cast<uint32_t>(mTileHeight));
             spec.tiles = mTiles;
             spec.lines = mLines;
             ITextureAtlasAsset::writeNewFile(path, spec);

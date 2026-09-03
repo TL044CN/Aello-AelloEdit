@@ -49,9 +49,9 @@ std::filesystem::path createStarterMaterial(const std::filesystem::path& project
                           fragResult.log);
 
     MaterialData defaultData;
-    defaultData.vertexShader = (std::filesystem::path("shaders") / vertSpv.filename()).string();
-    defaultData.fragmentShader = (std::filesystem::path("shaders") / fragSpv.filename()).string();
-    defaultData.frontFace = WindingOrder::CounterClockwise;
+    defaultData.withVertexShader((std::filesystem::path("shaders") / vertSpv.filename()).generic_string())
+        .withFragmentShader((std::filesystem::path("shaders") / fragSpv.filename()).generic_string())
+        .withFrontFace(WindingOrder::CounterClockwise);
     IMaterialAsset::writeNewFile(materialPath, defaultData);
     resourceManager.load<IMaterialAsset>(materialPath);
     return materialPath;

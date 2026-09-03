@@ -114,20 +114,23 @@ bool MaterialEditorPanel::drawTextureSection() {
         ImGui::TextUnformatted(label.c_str());
 
         std::string current;
-        bool currentIsId = mEditData.textureRefsById.contains(name);
         std::string currentTooltip;
-        if (auto path = mEditData.texturePaths.find(name); path != mEditData.texturePaths.end()) {
-            current = currentIsId ? "(id) " + path->second : path->second;
-            if (currentIsId) {
-                if (auto sub = mResourceManager->findSubAsset(path->second)) {
-                    currentTooltip = sub->ownerPath.string();
-                } else if (auto resolved = mResourceManager->getAssetPath(path->second)) {
-                    currentTooltip = resolved->string();
+        MaterialTextureBinding* binding = nullptr;
+        if (auto it = mEditData.textures.find(name); it != mEditData.textures.end()) binding = &it->second;
+        if (binding) {
+            if (auto* ds = std::get_if<MaterialTextureBinding::DirectSource>(&binding->source)) {
+                current = ds->isId ? "(id) " + ds->ref : ds->ref;
+                if (ds->isId) {
+                    if (auto sub = mResourceManager->findSubAsset(ds->ref)) {
+                        currentTooltip = sub->ownerPath.string();
+                    } else if (auto resolved = mResourceManager->getAssetPath(ds->ref)) {
+                        currentTooltip = resolved->string();
+                    }
                 }
+            } else if (auto* ref = std::get_if<AtlasTextureRef>(&binding->source)) {
+                current = "(atlas) " + ref->atlas.value_or("engine") + " / " +
+                          ref->region.value_or(ref->animation.value_or("?"));
             }
-        } else if (auto ref = mEditData.atlasTextureRefs.find(name); ref != mEditData.atlasTextureRefs.end()) {
-            current = "(atlas) " + ref->second.atlas.value_or("engine") + " / " +
-                      ref->second.region.value_or(ref->second.animation.value_or("?"));
         }
         ImGui::SameLine();
         ImGui::TextDisabled("%s", current.empty() ? "(flat)" : current.c_str());
@@ -137,85 +140,64 @@ bool MaterialEditorPanel::drawTextureSection() {
 
         if (ImGui::SmallButton("Select")) {
             std::string slot = name;
-            TexturePickerModal::request(*mResourceManager, mProjectDir, current,
-                                        [this, slot](std::string chosen, bool isId) {
-                                            mEditData.atlasTextureRefs.erase(slot);
-                                            if (chosen.empty()) {
-                                                mEditData.texturePaths.erase(slot);
-                                                mEditData.textureRefsById.erase(slot);
-                                            } else {
-                                                mEditData.texturePaths[slot] = std::move(chosen);
-                                                if (isId)
-                                                    mEditData.textureRefsById.insert(slot);
-                                                else
-                                                    mEditData.textureRefsById.erase(slot);
-                                            }
-                                            mDirty = true;
-                                            mLivePreviewPending = true;
-                                        });
+            TexturePickerModal::request(
+                *mResourceManager, mProjectDir, current, [this, slot](std::string chosen, bool isId) {
+                    MaterialTextureBinding& b = mEditData.textures[slot];
+                    if (chosen.empty())
+                        b.source = std::monostate{};
+                    else
+                        b.source = MaterialTextureBinding::DirectSource{std::move(chosen), isId};
+                    mDirty = true;
+                    mLivePreviewPending = true;
+                });
         }
         ImGui::SameLine();
         if (ImGui::SmallButton("Clear")) {
-            mEditData.texturePaths.erase(name);
-            mEditData.textureRefsById.erase(name);
-            mEditData.atlasTextureRefs.erase(name);
-            mEditData.textureFilters.erase(name);
-            mEditData.textureAtlasGrids.erase(name);
-            mEditData.textureRepeat.erase(name);
-            mEditData.textureOffset.erase(name);
+            mEditData.textures.erase(name);
             changed = true;
         }
 
-        int filterIndex =
-            mEditData.textureFilters.count(name) && mEditData.textureFilters.at(name) == ITexture::Filter::Nearest ? 1
-                                                                                                                   : 0;
+        MaterialTextureBinding& b = mEditData.textures[name];
+
+        int filterIndex = b.filter == ITexture::Filter::Nearest ? 1 : 0;
         const char* cFilterNames[] = {"Linear", "Nearest"};
         ImGui::SetNextItemWidth(120.0f);
         if (ImGui::Combo("Filter", &filterIndex, cFilterNames, 2)) {
-            mEditData.textureFilters[name] = filterIndex == 1 ? ITexture::Filter::Nearest : ITexture::Filter::Linear;
+            b.filter = filterIndex == 1 ? ITexture::Filter::Nearest : ITexture::Filter::Linear;
             changed = true;
         }
 
         int grid[2] = {0, 0};
-        if (auto it = mEditData.textureAtlasGrids.find(name); it != mEditData.textureAtlasGrids.end()) {
-            grid[0] = static_cast<int>(it->second.x);
-            grid[1] = static_cast<int>(it->second.y);
+        if (b.atlasGrid) {
+            grid[0] = static_cast<int>(b.atlasGrid->x);
+            grid[1] = static_cast<int>(b.atlasGrid->y);
         }
         ImGui::SetNextItemWidth(120.0f);
         if (ImGui::InputInt2("Grid cols,rows", grid)) {
             if (grid[0] > 0 && grid[1] > 0)
-                mEditData.textureAtlasGrids[name] =
-                    glm::uvec2(static_cast<uint32_t>(grid[0]), static_cast<uint32_t>(grid[1]));
+                b.atlasGrid = glm::uvec2(static_cast<uint32_t>(grid[0]), static_cast<uint32_t>(grid[1]));
             else
-                mEditData.textureAtlasGrids.erase(name);
+                b.atlasGrid.reset();
             changed = true;
         }
 
-        float repeat[2] = {1.0f, 1.0f};
-        if (auto it = mEditData.textureRepeat.find(name); it != mEditData.textureRepeat.end()) {
-            repeat[0] = it->second.x;
-            repeat[1] = it->second.y;
-        }
+        float repeat[2] = {b.repeat.value_or(glm::vec2(1.0f)).x, b.repeat.value_or(glm::vec2(1.0f)).y};
         ImGui::SetNextItemWidth(160.0f);
         if (ImGui::InputFloat2("Repeat", repeat)) {
             if (repeat[0] != 1.0f || repeat[1] != 1.0f)
-                mEditData.textureRepeat[name] = glm::vec2(repeat[0], repeat[1]);
+                b.repeat = glm::vec2(repeat[0], repeat[1]);
             else
-                mEditData.textureRepeat.erase(name);
+                b.repeat.reset();
             changed = true;
         }
 
-        float offset[2] = {0.0f, 0.0f};
-        if (auto it = mEditData.textureOffset.find(name); it != mEditData.textureOffset.end()) {
-            offset[0] = it->second.x;
-            offset[1] = it->second.y;
-        }
+        float offset[2] = {b.offset.value_or(glm::vec2(0.0f)).x, b.offset.value_or(glm::vec2(0.0f)).y};
         ImGui::SetNextItemWidth(160.0f);
         if (ImGui::InputFloat2("Offset", offset)) {
             if (offset[0] != 0.0f || offset[1] != 0.0f)
-                mEditData.textureOffset[name] = glm::vec2(offset[0], offset[1]);
+                b.offset = glm::vec2(offset[0], offset[1]);
             else
-                mEditData.textureOffset.erase(name);
+                b.offset.reset();
             changed = true;
         }
 

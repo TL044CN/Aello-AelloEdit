@@ -815,9 +815,8 @@ bool SceneViewportLayer::convertToPrefab(Entity entity, const std::string& prefa
     if (projectDir.empty()) return false;
     std::filesystem::path path = projectDir / "entities" / (stem + ".entity.xml");
 
-    EntityData data = placement->inlineEntity;
-    data.name = stem;
-    if (Transform* transform = mRegistry.tryGet<Transform>(entity)) data.transform = *transform;
+    EntityData data = EntityData(placement->inlineEntity).named(stem);
+    if (Transform* transform = mRegistry.tryGet<Transform>(entity)) data.at(*transform);
     for (const ComponentRegistryEntry& entry : ComponentRegistry::instance().all())
         entry.syncLiveToData(mRegistry, entity, data);
 

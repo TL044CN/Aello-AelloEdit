@@ -322,15 +322,17 @@ void ResourceBrowserPanel::drawImportMtlButton() {
 
             std::filesystem::path texturesDir = mProjectDir / "textures";
             std::filesystem::create_directories(texturesDir);
-            for (auto& [binding, texPath] : data.texturePaths) {
-                std::filesystem::path src(texPath);
+            for (auto& [binding, texture] : data.textures) {
+                auto* ds = std::get_if<MaterialTextureBinding::DirectSource>(&texture.source);
+                if (not ds || ds->isId) continue;
+                std::filesystem::path src(ds->ref);
                 if (not std::filesystem::exists(src)) continue;
                 std::filesystem::path dest = texturesDir / src.filename();
                 std::error_code ec;
                 if (not(std::filesystem::exists(dest) && std::filesystem::equivalent(src, dest, ec))) {
                     std::filesystem::copy_file(src, dest, std::filesystem::copy_options::overwrite_existing);
                 }
-                texPath = (std::filesystem::path("textures") / src.filename()).string();
+                ds->ref = (std::filesystem::path("textures") / src.filename()).generic_string();
             }
 
             std::filesystem::path xmlPath = mProjectDir / "materials" / (picked->stem().string() + ".xml");
@@ -352,9 +354,7 @@ void ResourceBrowserPanel::drawNewEntityButton() {
             std::filesystem::path path = mProjectDir / "entities" / filename;
             try {
                 std::filesystem::create_directories(path.parent_path());
-                EntityData data;
-                data.name = *name;
-                data.transform = Transform{};
+                EntityData data = EntityData{}.named(*name).at(Transform{});
                 IEntityAsset::writeNewFile(path, data);
                 mResourceManager.load<IEntityAsset>(path);
                 refresh();
