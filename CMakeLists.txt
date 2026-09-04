@@ -42,6 +42,18 @@ if(NOT TARGET Aello::Physics)
     endif()
 endif()
 
+# Scripting is optional (workspace -DAELLO_BUILD_SCRIPTING). When it isn't around,
+# the editor still builds - the scripting code is behind AELLO_EDIT_HAS_SCRIPTING.
+if(NOT TARGET Aello::Script)
+    find_package(Aello_Script CONFIG QUIET)
+    if(Aello_Script_FOUND)
+        message(STATUS "Aello_Edit: using installed Aello_Script package (${Aello_Script_DIR})")
+    elseif(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/submodules/Aello_Script/CMakeLists.txt")
+        message(STATUS "Aello_Edit: building submodules/Aello_Script from source")
+        add_subdirectory(submodules/Aello_Script)
+    endif()
+endif()
+
 include_directories(include)
 
 file(GLOB_RECURSE SOURCES "source/*.cpp")
@@ -49,10 +61,21 @@ file(GLOB_RECURSE SOURCES "source/*.cpp")
 add_executable(Aello_Edit ${SOURCES})
 target_link_libraries(Aello_Edit PUBLIC Aello::Aello Aello::GUI Aello::Physics)
 
+if(TARGET Aello::Script)
+    target_link_libraries(Aello_Edit PUBLIC Aello::Script)
+    target_compile_definitions(Aello_Edit PRIVATE AELLO_EDIT_HAS_SCRIPTING)
+endif()
+
 # ImGuizmo - the in-viewport translate/rotate/scale manipulator. Two files, both
 # depending only on imgui.h + imgui_internal.h, which Aello::GUI already exports.
 target_sources(Aello_Edit PRIVATE submodules/ImGuizmo/src/ImGuizmo.cpp)
 target_include_directories(Aello_Edit PRIVATE submodules/ImGuizmo/src)
+
+# ImGuiColorTextEdit - the syntax-highlighting widget the Code Editor panel wraps.
+# Two files, std::regex based (no extra link deps); the pinned commit merges
+# ocornut's own PR #166 so it builds against the vendored imgui 1.92.
+target_sources(Aello_Edit PRIVATE submodules/ImGuiColorTextEdit/TextEditor.cpp)
+target_include_directories(Aello_Edit PRIVATE submodules/ImGuiColorTextEdit)
 
 set(AELLO_EDIT_LOCAL_RPATH_ORIGIN "$ORIGIN")
 if(APPLE)
@@ -74,7 +97,7 @@ aello_add_shaders(Aello_Edit ${CMAKE_CURRENT_SOURCE_DIR}/shaders)
 
 aello_add_fonts(Aello_Edit ${CMAKE_CURRENT_SOURCE_DIR}/fonts)
 
-# Baked at configure time for ShaderEditorPanel's runtime glslc/dxc invocation -
+# Baked at configure time for CodeEditorPanel's runtime glslc/dxc invocation -
 # mirrors AelloEngine/CMakeFiles/shaders.cmake's own compiler discovery/selection,
 # since a live editor tool can't re-run CMake's find_program() itself. Empty
 # string (not unset) when a compiler isn't found, so the .cpp can check with a

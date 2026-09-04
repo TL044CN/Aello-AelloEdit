@@ -15,17 +15,30 @@
 #include "AelloEdit/Panels/MeshPickerModal.hpp"
 #include "AelloEdit/SceneViewportLayer.hpp"
 
+#include <Aello/Camera/CameraControllerComponents.hpp>
+#include <Aello/ECS/EntityIdComponent.hpp>
+#include <Aello/ECS/NameComponent.hpp>
 #include <Aello/Renderer/MeshComponent.hpp>
 #include <Aello/Renderer/SpriteComponent.hpp>
 #include <Aello/Resource/AssetId.hpp>
 
 #include <Aello_Physics/Components/Colliders.hpp>
 
+#ifdef AELLO_EDIT_HAS_SCRIPTING
+#include "AelloEdit/Panels/ScriptPickerModal.hpp"
+
+#include <Aello_Script/Native/BehaviorRegistry.hpp>
+#include <Aello_Script/ScriptComponent.hpp>
+#endif
+
 #include <imgui.h>
 
+#include <array>
+#include <cstring>
 #include <string>
 #include <typeindex>
 #include <utility>
+#include <vector>
 
 namespace Aello::Edit {
 
@@ -127,9 +140,273 @@ void onColliderChanged(SceneViewportLayer& scene, Entity /*entity*/) {
     scene.markSceneDirty();
 }
 
+/// @brief An entity-reference combo storing/resolving by persistent id (see
+///        EntityIdComponent.hpp): lists every scene entity, labeled by its
+///        Name component if it has one, else "Entity #<id>". Shared by
+///        ScriptComponent's EntityRef properties and the camera controller
+///        components' "target" field.
+/// @param label The combo's ImGui label/id
+/// @param targetId The stored, stringified persistent id; written on pick
+/// @param scene Where to read the open world's live entities/registry from
+/// @return True if a different entity was picked
+bool drawEntityRefCombo(const char* label, std::string& targetId, SceneViewportLayer& scene) {
+    std::string preview = "(none)";
+    if (not targetId.empty()) {
+        preview = "#" + targetId; // fallback if the id doesn't resolve to a scene entity below
+        Id currentId = 0;
+        try {
+            currentId = static_cast<Id>(std::stoull(targetId));
+        } catch (const std::exception&) {
+        }
+        if (currentId != 0) {
+            Entity currentEntity = findEntityById(scene.getRegistry(), currentId);
+            if (not currentEntity.isNull()) {
+                NameComponent* named = scene.getRegistry().tryGet<NameComponent>(currentEntity);
+                preview = named ? named->name : ("Entity #" + targetId);
+            }
+        }
+    }
+
+    bool changed = false;
+    if (ImGui::BeginCombo(label, preview.c_str())) {
+        for (Entity candidate : scene.getEntities()) {
+            EntityIdComponent* idComponent = scene.getRegistry().tryGet<EntityIdComponent>(candidate);
+            if (not idComponent) continue;
+
+            std::string candidateId = std::to_string(idComponent->id);
+            NameComponent* named = scene.getRegistry().tryGet<NameComponent>(candidate);
+            std::string entityLabel = named ? named->name : ("Entity #" + candidateId);
+
+            if (ImGui::Selectable(entityLabel.c_str(), candidateId == targetId)) {
+                targetId = candidateId;
+                changed = true;
+            }
+        }
+        ImGui::EndCombo();
+    }
+    return changed;
+}
+
+/// @brief Like the generic reflected-string-field editor, but rejects a value
+///        that collides with another entity's Name component: Query.ByName()
+///        (the C# scripting API) only ever resolves the first match, so a
+///        duplicate name would silently make the second entity unreachable
+///        by name from a script
+bool drawNameComponent(void* componentPtr, SceneViewportLayer& scene, Entity entity) {
+    auto& component = *static_cast<NameComponent*>(componentPtr);
+    std::string edited = component.name;
+    if (not drawField<std::string>("name", edited)) return false;
+
+    for (Entity candidate : scene.getEntities()) {
+        if (candidate == entity) continue;
+        const NameComponent* other = scene.getRegistry().tryGet<NameComponent>(candidate);
+        if (other && other->name == edited) {
+            ImGui::TextColored(ImVec4(1.0f, 0.4f, 0.4f, 1.0f), "\"%s\" is already in use by another entity",
+                               edited.c_str());
+            return false;
+        }
+    }
+
+    component.name = edited;
+    return true;
+}
+
+void onNameChanged(SceneViewportLayer& scene, Entity /*entity*/) {
+    scene.markSceneDirty();
+}
+
+bool drawOrbitCameraControllerComponent(void* componentPtr, SceneViewportLayer& scene, Entity /*entity*/) {
+    auto& component = *static_cast<OrbitCameraControllerComponent*>(componentPtr);
+    bool changed = drawEntityRefCombo("target", component.target, scene);
+    if (drawField<float>("distance", component.distance)) changed = true;
+    if (drawField<float>("yaw", component.yaw)) changed = true;
+    if (drawField<float>("pitch", component.pitch)) changed = true;
+    return changed;
+}
+
+bool drawThirdPersonCameraControllerComponent(void* componentPtr, SceneViewportLayer& scene, Entity /*entity*/) {
+    auto& component = *static_cast<ThirdPersonCameraControllerComponent*>(componentPtr);
+    bool changed = drawEntityRefCombo("target", component.target, scene);
+    if (drawField<float>("distance", component.distance)) changed = true;
+    if (drawField<float>("yaw", component.yaw)) changed = true;
+    if (drawField<float>("pitch", component.pitch)) changed = true;
+    return changed;
+}
+
+void onCameraControllerChanged(SceneViewportLayer& scene, Entity /*entity*/) {
+    scene.markSceneDirty();
+}
+
+#ifdef AELLO_EDIT_HAS_SCRIPTING
+bool gScriptFieldJustPicked = false;
+
+/// @brief A ScriptProperty's value, freshly defaulted for `type`, used both
+///        for a newly-authored property and to reset one whose stored type no
+///        longer matches its script's current field type (the script was
+///        edited/recompiled with a different type under the same field name)
+Script::ScriptProperty::ValueType defaultPropertyValue(Script::ScriptPropertyType type) {
+    switch (type) {
+    case Script::ScriptPropertyType::Bool:
+        return false;
+    case Script::ScriptPropertyType::Int:
+        return 0;
+    case Script::ScriptPropertyType::Float:
+        return 0.0f;
+    case Script::ScriptPropertyType::String:
+    case Script::ScriptPropertyType::EntityRef:
+        return std::string();
+    case Script::ScriptPropertyType::Vector3:
+        return glm::vec3(0.0f);
+    }
+    return {};
+}
+
+/// @brief Find `component.properties`' entry named `descriptor.name`,
+///        appending a freshly-defaulted one if there isn't one yet, and
+///        resetting it if its stored type drifted from `descriptor.type`
+Script::ScriptProperty& findOrCreateProperty(Script::ScriptComponent& component,
+                                             const Script::PropertyDescriptor& descriptor) {
+    for (Script::ScriptProperty& property : component.properties) {
+        if (property.name != descriptor.name) continue;
+        if (property.type != descriptor.type) {
+            property.type = descriptor.type;
+            property.value = defaultPropertyValue(descriptor.type);
+        }
+        return property;
+    }
+
+    Script::ScriptProperty property;
+    property.name = descriptor.name;
+    property.type = descriptor.type;
+    property.value = defaultPropertyValue(descriptor.type);
+    component.properties.push_back(std::move(property));
+    return component.properties.back();
+}
+
+/// @brief One widget per [Serialized] field the current script declares -
+///        native behaviors and a script name with no CoreCLR descriptors both
+///        just draw nothing
+bool drawScriptProperties(Script::ScriptComponent& component, SceneViewportLayer& scene) {
+    if (component.script.empty()) return false;
+    std::vector<Script::PropertyDescriptor> descriptors = scene.scriptPropertyDescriptors(component.script);
+    if (descriptors.empty()) return false;
+
+    bool changed = false;
+    ImGui::Separator();
+    ImGui::TextUnformatted("Properties:");
+    for (const Script::PropertyDescriptor& descriptor : descriptors) {
+        Script::ScriptProperty& property = findOrCreateProperty(component, descriptor);
+        ImGui::PushID(descriptor.name.c_str());
+
+        switch (descriptor.type) {
+        case Script::ScriptPropertyType::Bool: {
+            bool value = std::get<bool>(property.value);
+            if (ImGui::Checkbox(descriptor.name.c_str(), &value)) {
+                property.value = value;
+                changed = true;
+            }
+            break;
+        }
+        case Script::ScriptPropertyType::Int: {
+            int value = std::get<int>(property.value);
+            if (ImGui::DragInt(descriptor.name.c_str(), &value)) {
+                property.value = value;
+                changed = true;
+            }
+            break;
+        }
+        case Script::ScriptPropertyType::Float: {
+            float value = std::get<float>(property.value);
+            if (ImGui::DragFloat(descriptor.name.c_str(), &value, 0.1f)) {
+                property.value = value;
+                changed = true;
+            }
+            break;
+        }
+        case Script::ScriptPropertyType::String: {
+            const std::string& current = std::get<std::string>(property.value);
+            std::array<char, 256> buffer{};
+            std::size_t n = std::min(current.size(), buffer.size() - 1);
+            std::memcpy(buffer.data(), current.data(), n);
+            if (ImGui::InputText(descriptor.name.c_str(), buffer.data(), buffer.size())) {
+                property.value = std::string(buffer.data());
+                changed = true;
+            }
+            break;
+        }
+        case Script::ScriptPropertyType::Vector3: {
+            glm::vec3 value = std::get<glm::vec3>(property.value);
+            if (ImGui::DragFloat3(descriptor.name.c_str(), &value.x, 0.1f)) {
+                property.value = value;
+                changed = true;
+            }
+            break;
+        }
+        case Script::ScriptPropertyType::EntityRef: {
+            std::string current = std::get<std::string>(property.value);
+            if (drawEntityRefCombo(descriptor.name.c_str(), current, scene)) {
+                property.value = current;
+                changed = true;
+            }
+            break;
+        }
+        }
+
+        ImGui::PopID();
+    }
+    return changed;
+}
+
+/// @brief A Select button opening ScriptPickerModal (browses the project's
+///        scripts/*.cs files), a combo of already-known behavior names
+///        (native builtins have no file to pick from, only a BehaviorRegistry
+///        name), and, for a managed script, one widget per [Serialized] field
+bool drawScriptComponent(void* componentPtr, SceneViewportLayer& scene, Entity /*entity*/) {
+    auto& component = *static_cast<Script::ScriptComponent*>(componentPtr);
+    bool changed = false;
+
+    if (gScriptFieldJustPicked) {
+        gScriptFieldJustPicked = false;
+        changed = true;
+    }
+
+    ImGui::TextUnformatted("Script:");
+    ImGui::SameLine();
+    ImGui::TextDisabled("%s", component.script.empty() ? "(none)" : component.script.c_str());
+    if (ImGui::SmallButton("Select##Script")) {
+        ScriptPickerModal::request(getComponentDrawProjectDirectory() / "scripts", component.script,
+                                   [&component](std::string picked) {
+                                       component.script = std::move(picked);
+                                       gScriptFieldJustPicked = true;
+                                   });
+    }
+
+    const char* preview = component.script.empty() ? "(pick a behavior)" : component.script.c_str();
+    if (ImGui::BeginCombo("##scriptcombo", preview)) {
+        for (const std::string& name : scene.scriptBehaviorNames()) {
+            if (ImGui::Selectable(name.c_str(), name == component.script)) {
+                component.script = name;
+                changed = true;
+            }
+        }
+        ImGui::EndCombo();
+    }
+
+    if (drawScriptProperties(component, scene)) changed = true;
+
+    return changed;
+}
+
+void onScriptChanged(SceneViewportLayer& scene, Entity /*entity*/) {
+    scene.markSceneDirty();
+}
+#endif
+
 } // namespace
 
 void registerComponentDraws() {
+    ComponentDrawRegistry::instance().add(
+        ComponentDrawEntry{std::type_index(typeid(NameComponent)), &drawNameComponent, &onNameChanged, nullptr});
     ComponentDrawRegistry::instance().add(ComponentDrawEntry{
         std::type_index(typeid(SpriteComponent)), &drawSpriteComponent, &onRenderableChanged, &onRenderableRemoved});
     ComponentDrawRegistry::instance().add(ComponentDrawEntry{std::type_index(typeid(MeshComponent)), &drawMeshComponent,
@@ -143,6 +420,16 @@ void registerComponentDraws() {
     ComponentDrawRegistry::instance().add(ComponentDrawEntry{std::type_index(typeid(Physics::SphereCollider)),
                                                              &drawCollider<Physics::SphereCollider>, &onColliderChanged,
                                                              nullptr});
+    ComponentDrawRegistry::instance().add(ComponentDrawEntry{std::type_index(typeid(OrbitCameraControllerComponent)),
+                                                             &drawOrbitCameraControllerComponent,
+                                                             &onCameraControllerChanged, nullptr});
+    ComponentDrawRegistry::instance().add(
+        ComponentDrawEntry{std::type_index(typeid(ThirdPersonCameraControllerComponent)),
+                           &drawThirdPersonCameraControllerComponent, &onCameraControllerChanged, nullptr});
+#ifdef AELLO_EDIT_HAS_SCRIPTING
+    ComponentDrawRegistry::instance().add(ComponentDrawEntry{std::type_index(typeid(Script::ScriptComponent)),
+                                                             &drawScriptComponent, &onScriptChanged, nullptr});
+#endif
 }
 
 } // namespace Aello::Edit

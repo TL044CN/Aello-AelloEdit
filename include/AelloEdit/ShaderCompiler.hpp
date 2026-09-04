@@ -23,7 +23,7 @@ struct Result {
 };
 
 /// @brief Compile `sourcePath` to `outputSpvPath`
-/// @details Shared by ShaderEditorPanel's own Compile button and
+/// @details Shared by CodeEditorPanel's own Compile button and
 ///          ResourceBrowserPanel's "New Material" starter-shader generation -
 ///          factored out so both call the exact same glslc/dxc invocation
 ///          logic rather than maintaining two copies. Mirrors

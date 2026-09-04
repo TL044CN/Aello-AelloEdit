@@ -18,6 +18,7 @@
 #include "AelloEdit/LightGizmoRenderable.hpp"
 #include "AelloEdit/PrimitiveMeshes.hpp"
 
+#include <Aello/Camera/CameraControllerSystem.hpp>
 #include <Aello/ECS/Entity.hpp>
 #include <Aello/ECS/Registry.hpp>
 #include <Aello/ECS/Transform.hpp>
@@ -27,6 +28,16 @@
 #include <Aello/World/IWorldAsset.hpp>
 
 #include <Aello_Physics/PhysicsWorld.hpp>
+
+#ifdef AELLO_EDIT_HAS_SCRIPTING
+#include <Aello_Script/CompositeScriptBackend.hpp>
+#include <Aello_Script/Native/NativeScriptBackend.hpp>
+#include <Aello_Script/ScriptComponent.hpp>
+#include <Aello_Script/ScriptSystem.hpp>
+#ifdef AELLO_SCRIPT_HAS_MANAGED
+#include <Aello_Script/Managed/ManagedScriptBackend.hpp>
+#endif
+#endif
 
 #include <glm/glm.hpp>
 
@@ -48,6 +59,12 @@ struct SpriteComponent;
 struct MeshComponent;
 
 } // namespace Aello
+
+#ifdef AELLO_EDIT_HAS_SCRIPTING
+namespace Aello::Script {
+class IScriptAsset;
+}
+#endif
 
 namespace Aello::Edit {
 
@@ -114,6 +131,30 @@ private:
     /// @brief Borrows mRegistry, so it stays valid across world reopens - lazily
     ///        emplaced on the first play().
     std::optional<Physics::PhysicsWorld> mPhysics;
+
+    /// @brief Drives OrbitCameraController/FPSCameraController/
+    ///        ThirdPersonCameraController component entities while playing;
+    ///        emplaced in play(), reset in stop()/teardownOpenWorld(). Not
+    ///        scripting-gated: a core engine feature, independent of whether
+    ///        AelloScript is compiled in.
+    std::optional<CameraControllerSystem> mCameraControllerSystem;
+#ifdef AELLO_EDIT_HAS_SCRIPTING
+    /// @brief Runs the ScriptComponent behaviors while playing - update() before
+    ///        the physics step, dispatchCollisions() after. Emplaced in play(),
+    ///        reset in stop()/teardownOpenWorld(). Borrows mRegistry + the backend.
+    /// @details The composite backend serves both C# scripts (from the open
+    ///          project's built assembly, via setScriptAsset()) and the native
+    ///          builtins (Spin/Bob/WasdMove). Member-init order matters: the
+    ///          composite references the two backends declared above it.
+    Script::NativeScriptBackend mNativeScriptBackend;
+#ifdef AELLO_SCRIPT_HAS_MANAGED
+    Script::ManagedScriptBackend mManagedScriptBackend;
+    Script::CompositeScriptBackend mScriptBackend{&mManagedScriptBackend, mNativeScriptBackend};
+#else
+    Script::CompositeScriptBackend mScriptBackend{nullptr, mNativeScriptBackend};
+#endif
+    std::optional<Script::ScriptSystem> mScriptSystem;
+#endif
     PlayState mPlayState = PlayState::Stopped;
     GizmoMode mGizmoMode = GizmoMode::Translate;
 
@@ -261,6 +302,26 @@ public:
         return mWorldAsset != nullptr;
     }
 
+#ifdef AELLO_EDIT_HAS_SCRIPTING
+    /// @brief Point the C# script backend at the open project's built assembly
+    /// @param asset The project's IScriptAsset (nullptr to clear); its
+    ///        assemblyPath() is loaded on the next Play. No-op when the CoreCLR
+    ///        backend isn't compiled in.
+    void setScriptAsset(std::shared_ptr<Script::IScriptAsset> asset);
+
+    /// @brief Every behavior name selectable in the Inspector - native builtins
+    ///        plus any the loaded C# assembly exposes
+    /// @return The names
+    std::vector<std::string> scriptBehaviorNames() const;
+
+    /// @brief A behavior's [Serialized] fields, for the Inspector's per-script
+    ///        property editor
+    /// @param behaviorName A name from scriptBehaviorNames()
+    /// @return The descriptors, empty for a native behavior or when the
+    ///         CoreCLR backend isn't compiled in
+    std::vector<Script::PropertyDescriptor> scriptPropertyDescriptors(const std::string& behaviorName) const;
+#endif
+
     /// @brief Get the path of the currently-open World file, or nullopt if none
     std::optional<std::filesystem::path> getOpenWorldPath() const {
         if (not mWorldAsset) return std::nullopt;
@@ -275,6 +336,14 @@ public:
     /// @brief Get whether physics is running or paused (i.e. not Stopped)
     bool isPlaying() const {
         return mPlayState != PlayState::Stopped;
+    }
+
+    /// @brief Get whether editor-only visual aids (grid, gizmos, wireframes,
+    ///        transform manipulators, nav cube) should be drawn
+    /// @note True only when fully Stopped, so Play and Pause both show the
+    ///       clean running scene.
+    bool showEditorAids() const {
+        return mPlayState == PlayState::Stopped;
     }
 
     /// @brief Start (or resume from Paused) stepping physics. From Stopped this

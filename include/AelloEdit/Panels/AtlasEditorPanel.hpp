@@ -47,8 +47,8 @@ namespace Aello::Edit {
 ///          within the single-image contiguous-grid shape
 ///          ITextureAtlasAsset::readManifestSpec() can round-trip.
 ///          Modeled as its own large ImGui::BeginPopupModal rather than a
-///          shared-Inspector-column panel like MaterialEditorPanel/
-///          ShaderEditorPanel - a grid-overlay editor needs real canvas space
+///          shared-Inspector-column panel like MaterialEditorPanel - a
+///          grid-overlay editor needs real canvas space
 ///          those narrow columns don't have, the same reasoning
 ///          NativeFileDialog's own directory browser already follows.
 class AtlasEditorPanel {

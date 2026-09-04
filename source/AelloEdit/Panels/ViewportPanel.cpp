@@ -19,7 +19,6 @@
 #include <Aello/Platform/Vulkan/VulkanTexture.hpp>
 #include <Aello/Renderer/IRenderTarget.hpp>
 #include <Aello_GUI/Core/ImGuiLayer.hpp>
-
 #include <Aello_Physics/Components/Colliders.hpp>
 
 #include <imgui.h>
@@ -275,6 +274,13 @@ void ViewportPanel::draw() {
     ImVec2 imagePos((avail.x - imageSize.x) * 0.5f + origin.x, (avail.y - imageSize.y) * 0.5f + origin.y);
     ImGui::SetCursorScreenPos(imagePos);
     ImGui::Image(reinterpret_cast<ImTextureID>(mTextureId), imageSize);
+
+    // In Play/Pause the viewport is just the running scene: no gizmo labels,
+    // manipulators, hover highlight, click-to-pick or Reset View.
+    if (not mScene->showEditorAids()) {
+        ImGui::End();
+        return;
+    }
 
     drawGizmoLabels(imagePos, imageSize);
 

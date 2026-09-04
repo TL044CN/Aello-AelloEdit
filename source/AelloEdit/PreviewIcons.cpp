@@ -96,6 +96,23 @@ void drawGenericIcon(ImDrawList& drawList, const ImVec2& min, const ImVec2& max,
                          1.5f);
         break;
     }
+    case IconKind::Script: {
+        ImVec2 pageMin(min.x + w * 0.2f, min.y + h * 0.12f);
+        ImVec2 pageMax(max.x - w * 0.2f, max.y - h * 0.12f);
+        drawList.AddRectFilled(pageMin, pageMax, IM_COL32(60, 50, 80, 255), 2.0f);
+        drawList.AddRect(pageMin, pageMax, IM_COL32(255, 255, 255, 45), 2.0f, 0, 1.5f);
+        ImVec2 braceTop(center.x - w * 0.02f, pageMin.y + h * 0.16f);
+        ImVec2 braceMid(center.x - w * 0.14f, center.y);
+        ImVec2 braceBottom(center.x - w * 0.02f, pageMax.y - h * 0.16f);
+        drawList.AddLine(braceTop, braceMid, IM_COL32(180, 140, 230, 255), 1.5f);
+        drawList.AddLine(braceMid, braceBottom, IM_COL32(180, 140, 230, 255), 1.5f);
+        ImVec2 braceTop2(center.x + w * 0.06f, pageMin.y + h * 0.16f);
+        ImVec2 braceMid2(center.x + w * 0.18f, center.y);
+        ImVec2 braceBottom2(center.x + w * 0.06f, pageMax.y - h * 0.16f);
+        drawList.AddLine(braceTop2, braceMid2, IM_COL32(180, 140, 230, 255), 1.5f);
+        drawList.AddLine(braceMid2, braceBottom2, IM_COL32(180, 140, 230, 255), 1.5f);
+        break;
+    }
     }
 }
 

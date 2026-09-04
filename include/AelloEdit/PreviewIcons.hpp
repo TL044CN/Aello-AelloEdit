@@ -28,7 +28,7 @@ namespace Aello::Edit {
 /// @brief What kind of asset a generic (no real content to show yet - unloaded, or no
 ///        useful visual - meshes/sounds) icon represents, purely to pick a distinct
 ///        shape/color so rows stay visually distinguishable by type at a glance
-enum class IconKind { Material, Texture, Mesh, Entity, World, Font, Sound, Shader };
+enum class IconKind { Material, Texture, Mesh, Entity, World, Font, Sound, Shader, Script };
 
 /// @brief Draw a simple flat vector icon for `kind` into the `min`/`max` box
 /// @details Deliberately plain geometric shapes (no image assets vendored) - a

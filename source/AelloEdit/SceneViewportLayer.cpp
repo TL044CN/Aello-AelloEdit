@@ -18,6 +18,7 @@
 #include <Aello/Camera/ICamera.hpp>
 #include <Aello/Camera/OrbitCameraController.hpp>
 #include <Aello/Core/Id.hpp>
+#include <Aello/Core/Input.hpp>
 #include <Aello/Core/Logger.hpp>
 #include <Aello/ECS/Transform.hpp>
 #include <Aello/Renderer/BoundingSphere.hpp>
@@ -42,6 +43,13 @@
 
 #include <Aello_Physics/Components/Colliders.hpp>
 #include <Aello_Physics/Components/RigidBody.hpp>
+
+#ifdef AELLO_EDIT_HAS_SCRIPTING
+#include <Aello_Script/Native/BehaviorRegistry.hpp>
+#ifdef AELLO_SCRIPT_HAS_MANAGED
+#include <Aello_Script/IScriptAsset.hpp>
+#endif
+#endif
 
 #include <glm/glm.hpp>
 #include <glm/gtc/matrix_transform.hpp>
@@ -155,13 +163,13 @@ void SceneViewportLayer::onShadowPass(IRenderer& renderer) {
         renderEntities(mRegistry, renderer, [this](Entity entity) {
             return isEntityViewportVisible(entity);
         });
-    if (mGrid && mGridPipeline) {
+    if (showEditorAids() && mGrid && mGridPipeline) {
         mGridPipeline->bind(renderer);
         pushCameraTo(*mGridPipeline, renderer);
         mGrid->onRender(*mGridPipeline);
         mGridPipeline->unbind(renderer);
     }
-    if (hasWorldOpen() && mLightGizmoPipeline) {
+    if (showEditorAids() && hasWorldOpen() && mLightGizmoPipeline) {
         mLightGizmoPipeline->bind(renderer);
         pushCameraTo(*mLightGizmoPipeline, renderer);
         if (mLightGizmos) mLightGizmos->onRender(*mLightGizmoPipeline);
@@ -169,13 +177,13 @@ void SceneViewportLayer::onShadowPass(IRenderer& renderer) {
         if (mCameraGizmos) mCameraGizmos->onRender(*mLightGizmoPipeline);
         mLightGizmoPipeline->unbind(renderer);
     }
-    if (hasWorldOpen() && mCameraGizmoFillPipeline && mCameraGizmos) {
+    if (showEditorAids() && hasWorldOpen() && mCameraGizmoFillPipeline && mCameraGizmos) {
         mCameraGizmoFillPipeline->bind(renderer);
         pushCameraTo(*mCameraGizmoFillPipeline, renderer);
         mCameraGizmos->renderFill(*mCameraGizmoFillPipeline);
         mCameraGizmoFillPipeline->unbind(renderer);
     }
-    if (mGizmo && mGizmoPipeline) {
+    if (showEditorAids() && mGizmo && mGizmoPipeline) {
         mGizmoPipeline->bind(renderer);
         pushCameraTo(*mGizmoPipeline, renderer);
         mGizmo->onRender(*mGizmoPipeline);
@@ -214,10 +222,22 @@ void SceneViewportLayer::onUpdate(float deltaTime, IRenderer& renderer) {
 
     if (hasWorldOpen()) {
         if (mPlayState == PlayState::Playing) {
+            const float step = std::min(deltaTime, 0.05f); // clamp - no substepping
+            // CameraControllerSystem must run before updateCameraFromRegistry(): it
+            // writes this frame's controller pose into Transform, which
+            // updateCameraFromRegistry() then reads to derive the live camera; see
+            // CameraControllerSystem::update()'s own doc comment.
+            if (mCameraControllerSystem) mCameraControllerSystem->update(step);
             // Play honours the world's authored active camera; stop() restores the orbit cam.
             updateCameraFromRegistry(mRegistry, getAspectRatio());
+#ifdef AELLO_EDIT_HAS_SCRIPTING
+            if (mScriptSystem) mScriptSystem->update(step); // scripts move things before physics sees them
+#endif
             if (mPhysics) {
-                mPhysics->step(std::min(deltaTime, 0.05f)); // clamp - no substepping
+                mPhysics->step(step);
+#ifdef AELLO_EDIT_HAS_SCRIPTING
+                if (mScriptSystem) mScriptSystem->dispatchCollisions(mPhysics->getContacts()); // after resolve
+#endif
                 for (Entity entity : mLiveEntities)
                     syncTransformToRenderable(entity);
                 markLightsDirty();
@@ -226,9 +246,11 @@ void SceneViewportLayer::onUpdate(float deltaTime, IRenderer& renderer) {
         updateLightsFromRegistry(mRegistry);
         ensureViewportLighting();
         updateEntities(mRegistry, deltaTime);
-        refreshLightGizmos(renderer);
-        refreshColliderGizmos(renderer);
-        refreshCameraGizmos(renderer);
+        if (showEditorAids()) {
+            refreshLightGizmos(renderer);
+            refreshColliderGizmos(renderer);
+            refreshCameraGizmos(renderer);
+        }
     }
 }
 
@@ -400,7 +422,17 @@ void SceneViewportLayer::teardownOpenWorld(IRenderer& renderer) {
     if (not hasWorldOpen()) return;
     mPlayState = PlayState::Stopped;
     mPlaySnapshot.clear();
+#ifdef AELLO_EDIT_HAS_SCRIPTING
+    if (mScriptSystem) {
+        mScriptSystem->shutdown();
+        mScriptSystem.reset();
+    }
+#endif
     mPhysics.reset();
+    if (mCameraControllerSystem) {
+        mCameraControllerSystem->shutdown();
+        mCameraControllerSystem.reset();
+    }
     clearRegistryCamera();
     setCamera(mOrbitController->getCamera());
     destroyEntities(mRegistry, renderer);
@@ -435,6 +467,11 @@ void SceneViewportLayer::play() {
     }
     if (not mPhysics) mPhysics.emplace(mRegistry, mWorldData.metadata.gravity);
     mPhysics->setGravity(mWorldData.metadata.gravity);
+#ifdef AELLO_EDIT_HAS_SCRIPTING
+    if (not mScriptSystem) mScriptSystem.emplace(mRegistry, mScriptBackend, Aello::Input::instance());
+    mScriptSystem->onWorldLoaded(); // instantiate + onCreate before the first update/step
+#endif
+    if (not mCameraControllerSystem) mCameraControllerSystem.emplace(mRegistry, Aello::Input::instance());
     mPlayState = PlayState::Playing;
 }
 
@@ -455,6 +492,16 @@ void SceneViewportLayer::stop() {
         syncTransformToRenderable(snapshot.entity);
     }
     mPlaySnapshot.clear();
+#ifdef AELLO_EDIT_HAS_SCRIPTING
+    if (mScriptSystem) {
+        mScriptSystem->shutdown();
+        mScriptSystem.reset();
+    }
+#endif
+    if (mCameraControllerSystem) {
+        mCameraControllerSystem->shutdown();
+        mCameraControllerSystem.reset();
+    }
     mPlayState = PlayState::Stopped;
     markLightsDirty();
 
@@ -463,6 +510,35 @@ void SceneViewportLayer::stop() {
     clearRegistryCamera();
     setCamera(mOrbitController->getCamera());
 }
+
+#ifdef AELLO_EDIT_HAS_SCRIPTING
+void SceneViewportLayer::setScriptAsset(std::shared_ptr<Script::IScriptAsset> asset) {
+#ifdef AELLO_SCRIPT_HAS_MANAGED
+    mManagedScriptBackend.setScriptAsset(std::move(asset));
+#else
+    (void)asset;
+#endif
+}
+
+std::vector<std::string> SceneViewportLayer::scriptBehaviorNames() const {
+    std::vector<std::string> names = Script::BehaviorRegistry::instance().names();
+#ifdef AELLO_SCRIPT_HAS_MANAGED
+    std::vector<std::string> managed = mManagedScriptBackend.behaviorNames();
+    names.insert(names.end(), managed.begin(), managed.end());
+#endif
+    return names;
+}
+
+std::vector<Script::PropertyDescriptor>
+SceneViewportLayer::scriptPropertyDescriptors(const std::string& behaviorName) const {
+#ifdef AELLO_SCRIPT_HAS_MANAGED
+    return mManagedScriptBackend.describeProperties(behaviorName);
+#else
+    (void)behaviorName;
+    return {};
+#endif
+}
+#endif
 
 void SceneViewportLayer::applyOpenWorld(const std::filesystem::path& path, IRenderer& renderer) {
     teardownOpenWorld(renderer);

@@ -68,6 +68,9 @@ private:
     std::vector<Row> mFontRows;
     std::vector<Row> mSoundRows;
     std::vector<Row> mShaderRows;
+    std::vector<Row> mScriptRows; ///< scripts/*.cs + *.csproj (skipping bin/ and obj/)
+
+    bool mShowDefaults = false; ///< Include the editor's own generated default assets; see setShowDefaults()
 
     std::array<char, 256> mNewMaterialNameInput{};
     bool mNewMaterialModalRequested = false;
@@ -77,6 +80,15 @@ private:
 
     /// @brief Fired when a Shader row is clicked - see setOnShaderSelected()
     std::function<void(std::filesystem::path)> mOnShaderSelected;
+
+    /// @brief Fired when a Script row is clicked
+    /// @note See setOnScriptSelected().
+    std::function<void(std::filesystem::path)> mOnScriptSelected;
+
+    /// @brief Fired when "+ New Script" is confirmed
+    /// @note See setOnNewScriptRequested(). The "+ New Script" button only
+    ///       shows when this is set.
+    std::function<void(std::string)> mOnNewScriptRequested;
 
     /// @brief Fired when an Entity row's "Place in Scene" context menu item is
     ///        clicked - see setOnPlaceEntityRequested()
@@ -138,9 +150,18 @@ private:
     ///        restart.
     void registerAssetIds();
 
-    /// @brief A row's caption: the file's registered asset ID if it has one,
-    ///        otherwise its project-relative path (full path shown on hover)
+    /// @brief A row's caption: the file's registered ResourceManager Asset ID,
+    ///        its `<prefix>.<stem>` friendly id where it has one
+    /// @param file The row's underlying file
+    /// @note The full path is shown on hover instead.
     std::string captionFor(const std::filesystem::path& file) const;
+
+    /// @brief Whether `file` is one of the editor's own generated defaults: an
+    ///        Add Primitive mesh/material, or a shader still byte-identical to
+    ///        a scaffold template
+    /// @param file The candidate asset file
+    /// @note Hidden from the browser unless mShowDefaults is set.
+    bool isEditorDefault(const std::filesystem::path& file) const;
 
     void drawTab(const char* title, std::vector<Row>& rows,
                  const std::function<void(const std::filesystem::path&)>& load,
@@ -179,6 +200,28 @@ public:
     /// @param callback Takes the clicked row's own shader source path
     void setOnShaderSelected(std::function<void(std::filesystem::path)> callback) {
         mOnShaderSelected = std::move(callback);
+    }
+
+    /// @brief Set the callback fired when a Script row is clicked
+    /// @param callback Takes the clicked row's own .cs or .csproj path
+    void setOnScriptSelected(std::function<void(std::filesystem::path)>&& callback) {
+        mOnScriptSelected = std::move(callback);
+    }
+
+    /// @brief Set the callback fired when "+ New Script" is confirmed, which
+    ///        also enables the "+ New Script" button
+    /// @param callback Takes the entered C# class name; owns creating the file
+    ///                 and refreshing the browser
+    void setOnNewScriptRequested(std::function<void(std::string)>&& callback) {
+        mOnNewScriptRequested = std::move(callback);
+    }
+
+    /// @brief Show or hide the editor's own generated default assets
+    /// @param show True to list them alongside project assets
+    void setShowDefaults(bool show) {
+        if (show == mShowDefaults) return;
+        mShowDefaults = show;
+        refresh();
     }
 
     /// @brief Set the callback fired when an Entity row's "Place in Scene"

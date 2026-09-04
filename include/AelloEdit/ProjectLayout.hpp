@@ -29,7 +29,7 @@ struct AssetDir {
 };
 
 /// @brief The subdirs whose files become `<prefix><stem>` catalog ids
-inline constexpr std::array<AssetDir, 7> ceAssetDirs{{
+inline constexpr std::array<AssetDir, 9> ceAssetDirs{{
     {"materials", "material.", ".xml"},
     {"textures", "texture.", ".png .jpg .jpeg .ktx2"},
     {"atlases", "atlas.", ".xml"},
@@ -37,12 +37,24 @@ inline constexpr std::array<AssetDir, 7> ceAssetDirs{{
     {"entities", "entity.", ".xml"},
     {"fonts", "font.", ".ttf .otf"},
     {"audio", "sound.", ".wav .mp3 .ogg"},
+    {"shaders", "shader.", ".hlsl .vert .frag .geom .comp .glsl"},
+    {"scripts", "script.", ".csproj .cs"},
 }};
+
+/// @brief Project-relative paths of the assets AelloEdit generates itself via
+///        Add Primitive
+/// @note The Resource browser hides these unless "Show defaults" is on.
+///       Boilerplate shader copies are matched separately, by content.
+inline constexpr std::array<std::string_view, 4> ceEditorDefaultAssetPaths{
+    {"models/plane.obj", "models/cube.obj", "models/sphere.obj", "materials/primitive_lit.xml"}};
 
 /// @brief Every subdir a fresh project is scaffolded with - ceAssetDirs plus the
 ///        ones with no id namespace of their own
-inline constexpr std::array<std::string_view, 9> ceScaffoldDirs{
-    {"materials", "textures", "atlases", "models", "entities", "fonts", "audio", "worlds", "shaders"}};
+/// @note "out" is an empty placeholder for later shipping/packaging stages -
+///       nothing writes into it yet.
+inline constexpr std::array<std::string_view, 11> ceScaffoldDirs{{"materials", "textures", "atlases", "models",
+                                                                  "entities", "fonts", "audio", "worlds", "shaders",
+                                                                  "scripts", "out"}};
 
 /// @brief Split a space-separated extension string (an AssetDir::extensions) into
 ///        the vector ResourceManager::registerAssetDirectory expects

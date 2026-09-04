@@ -33,7 +33,6 @@
 #include <Aello/World/IEntityAsset.hpp>
 
 #include <imgui.h>
-
 #include <backends/imgui_impl_vulkan.h>
 
 #include <algorithm>
@@ -107,9 +106,7 @@ void ResourceBrowserPanel::registerAssetIds() {
 
 std::string ResourceBrowserPanel::captionFor(const std::filesystem::path& file) const {
     if (auto id = mResourceManager.findIdForPath(file)) return *id;
-    std::error_code ec;
-    std::filesystem::path relative = std::filesystem::relative(file, mProjectDir, ec);
-    return (ec || relative.empty()) ? file.filename().string() : relative.generic_string();
+    return ProjectLayout::friendlyAssetId(file, mProjectDir);
 }
 
 void ResourceBrowserPanel::rebuildRows() {
@@ -205,6 +202,7 @@ void ResourceBrowserPanel::rebuildRows() {
 
     if (mProjectDir.empty()) {
         mShaderRows.clear();
+        mScriptRows.clear();
         return;
     }
 
@@ -217,11 +215,22 @@ void ResourceBrowserPanel::rebuildRows() {
         mShaderRows.push_back(Row{captionFor(file), IconKind::Shader, true, false, {}, file});
     }
 
-    auto appendUnloaded = [](std::vector<Row>& rows, const std::vector<std::filesystem::path>& files,
-                             const std::unordered_set<std::string>& loadedNames, IconKind kind) {
+    mScriptRows.clear();
+    auto scriptMatch = [](const auto& p) {
+        std::string ext = lowerExtension(p);
+        if (ext != ".cs" && ext != ".csproj") return false;
+        std::string s = p.string();
+        return s.find("/bin/") == std::string::npos && s.find("/obj/") == std::string::npos;
+    };
+    for (const auto& file : filesUnder(mProjectDir / "scripts", scriptMatch)) {
+        mScriptRows.push_back(Row{captionFor(file), IconKind::Script, true, false, {}, file});
+    }
+
+    auto appendUnloaded = [this](std::vector<Row>& rows, const std::vector<std::filesystem::path>& files,
+                                 const std::unordered_set<std::string>& loadedNames, IconKind kind) {
         for (const auto& file : files) {
             if (loadedNames.contains(file.filename().string())) continue;
-            rows.push_back(Row{file.filename().string(), kind, false, false, {}, file});
+            rows.push_back(Row{captionFor(file), kind, false, false, {}, file});
         }
     };
 
@@ -272,6 +281,36 @@ void ResourceBrowserPanel::rebuildRows() {
                                   return ext == ".wav" || ext == ".mp3" || ext == ".ogg";
                               }),
                    loadedFilenames(mResourceManager.getLoaded<IAudioAsset>()), IconKind::Sound);
+
+    if (not mShowDefaults) {
+        for (std::vector<Row>* rows : {&mMaterialRows, &mTextureRows, &mAtlasRows, &mMeshRows, &mEntityRows, &mFontRows,
+                                       &mSoundRows, &mShaderRows, &mScriptRows}) {
+            std::erase_if(*rows, [this](const Row& row) {
+                return isEditorDefault(row.path);
+            });
+        }
+    }
+}
+
+bool ResourceBrowserPanel::isEditorDefault(const std::filesystem::path& file) const {
+    std::error_code ec;
+    std::string relative = std::filesystem::relative(file, mProjectDir, ec).generic_string();
+    if (ec) return false;
+
+    for (std::string_view knownDefault : ProjectLayout::ceEditorDefaultAssetPaths) {
+        if (relative == knownDefault) return true;
+    }
+
+    // A shader still byte-identical to the scaffold template is an unedited
+    // "New Material" boilerplate copy (or a primitive_lit shader).
+    if (relative.starts_with("shaders/")) {
+        std::ifstream in(file, std::ios::binary);
+        std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+        std::string_view view(text);
+        if (view == ShaderTemplates::ceStarterVertexShader || view == ShaderTemplates::ceStarterFragmentShader)
+            return true;
+    }
+    return false;
 }
 
 void ResourceBrowserPanel::drawNewMaterialModal() {
@@ -495,6 +534,8 @@ bool ResourceBrowserPanel::drawRow(Row& row, int& column, int columns,
         if (mOnMaterialSelected) mOnMaterialSelected(mResourceManager.load<IMaterialAsset>(row.path));
     } else if (row.kind == IconKind::Shader && iconClicked && mOnShaderSelected) {
         mOnShaderSelected(row.path);
+    } else if (row.kind == IconKind::Script && iconClicked && mOnScriptSelected) {
+        mOnScriptSelected(row.path);
     }
 
     ImGui::EndGroup();
@@ -645,6 +686,18 @@ void ResourceBrowserPanel::draw() {
                                                    refresh();
                                                    if (mOnShaderSelected) mOnShaderSelected(spvPath);
                                                });
+                }
+            });
+        drawTab(
+            "Scripts", mScriptRows,
+            [](const std::filesystem::path&) {
+            },
+            [this]() {
+                if (mOnNewScriptRequested && ImGui::SmallButton("+ New Script")) {
+                    FileDialog::requestPromptText("New Script", "Class name:", "NewScript",
+                                                  [this](std::optional<std::string> name) {
+                                                      if (name && mOnNewScriptRequested) mOnNewScriptRequested(*name);
+                                                  });
                 }
             });
         ImGui::EndTabBar();
