@@ -13,6 +13,7 @@
 #include "AelloEdit/ComponentDrawRegistry.hpp"
 #include "AelloEdit/FileDialog.hpp"
 #include "AelloEdit/ProjectLayout.hpp"
+#include "AelloEdit/Panels/AudioPickerModal.hpp"
 #include "AelloEdit/Panels/MaterialPickerModal.hpp"
 #include "AelloEdit/Panels/MeshPickerModal.hpp"
 #include "AelloEdit/Panels/ScriptPickerModal.hpp"
@@ -536,6 +537,7 @@ void ChromeLayer::onRender(IRenderer& renderer) {
 
     FileDialog::draw();
     ShaderPickerModal::draw();
+    AudioPickerModal::draw();
     MaterialPickerModal::draw();
     MeshPickerModal::draw();
     ScriptPickerModal::draw();

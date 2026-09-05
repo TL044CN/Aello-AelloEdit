@@ -11,10 +11,12 @@
  */
 #include "AelloEdit/ComponentDrawRegistry.hpp"
 #include "AelloEdit/ComponentInspectorDraw.hpp"
+#include "AelloEdit/Panels/AudioPickerModal.hpp"
 #include "AelloEdit/Panels/MaterialPickerModal.hpp"
 #include "AelloEdit/Panels/MeshPickerModal.hpp"
 #include "AelloEdit/SceneViewportLayer.hpp"
 
+#include <Aello/Audio/AudioComponent.hpp>
 #include <Aello/Camera/CameraControllerComponents.hpp>
 #include <Aello/ECS/EntityIdComponent.hpp>
 #include <Aello/ECS/NameComponent.hpp>
@@ -113,6 +115,39 @@ bool drawMeshComponent(void* componentPtr, SceneViewportLayer& /*scene*/, Entity
     }
 
     return changed;
+}
+
+bool gAudioClipJustPicked = false;
+
+bool drawAudioComponent(void* componentPtr, SceneViewportLayer& /*scene*/, Entity /*entity*/) {
+    auto& audio = *static_cast<AudioComponent*>(componentPtr);
+    bool changed = false;
+
+    if (gAudioClipJustPicked) {
+        gAudioClipJustPicked = false;
+        changed = true;
+    }
+
+    ImGui::TextUnformatted("Clip:");
+    ImGui::SameLine();
+    ImGui::TextDisabled("%s", displayRef(audio.clip));
+    if (ImGui::SmallButton("Select##AudioClip")) {
+        AudioPickerModal::request(getComponentDrawProjectDirectory() / "audio", audio.clip,
+                                  [&audio](std::string picked) {
+                                      audio.clip = std::move(picked);
+                                      gAudioClipJustPicked = true;
+                                  });
+    }
+
+    if (drawField("volume", audio.volume)) changed = true;
+    if (drawField("loop", audio.loop)) changed = true;
+    if (drawField("playOnStart", audio.playOnStart)) changed = true;
+
+    return changed;
+}
+
+void onAudioChanged(SceneViewportLayer& scene, Entity /*entity*/) {
+    scene.markSceneDirty();
 }
 
 void onRenderableChanged(SceneViewportLayer& scene, Entity entity) {
@@ -411,6 +446,8 @@ void registerComponentDraws() {
         std::type_index(typeid(SpriteComponent)), &drawSpriteComponent, &onRenderableChanged, &onRenderableRemoved});
     ComponentDrawRegistry::instance().add(ComponentDrawEntry{std::type_index(typeid(MeshComponent)), &drawMeshComponent,
                                                              &onRenderableChanged, &onRenderableRemoved});
+    ComponentDrawRegistry::instance().add(
+        ComponentDrawEntry{std::type_index(typeid(AudioComponent)), &drawAudioComponent, &onAudioChanged, nullptr});
     ComponentDrawRegistry::instance().add(ComponentDrawEntry{std::type_index(typeid(Physics::AABBCollider)),
                                                              &drawCollider<Physics::AABBCollider>, &onColliderChanged,
                                                              nullptr});

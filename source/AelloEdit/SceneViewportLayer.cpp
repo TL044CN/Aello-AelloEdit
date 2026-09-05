@@ -228,6 +228,7 @@ void SceneViewportLayer::onUpdate(float deltaTime, IRenderer& renderer) {
             // updateCameraFromRegistry() then reads to derive the live camera; see
             // CameraControllerSystem::update()'s own doc comment.
             if (mCameraControllerSystem) mCameraControllerSystem->update(step);
+            if (mAudioComponentSystem) mAudioComponentSystem->update(step);
             // Play honours the world's authored active camera; stop() restores the orbit cam.
             updateCameraFromRegistry(mRegistry, getAspectRatio());
 #ifdef AELLO_EDIT_HAS_SCRIPTING
@@ -446,6 +447,10 @@ void SceneViewportLayer::teardownOpenWorld(IRenderer& renderer) {
         mCameraControllerSystem->shutdown();
         mCameraControllerSystem.reset();
     }
+    if (mAudioComponentSystem) {
+        mAudioComponentSystem->shutdown();
+        mAudioComponentSystem.reset();
+    }
     clearRegistryCamera();
     setCamera(mOrbitController->getCamera());
     destroyEntities(mRegistry, renderer);
@@ -466,6 +471,7 @@ void SceneViewportLayer::play() {
     if (mPlayState == PlayState::Playing || not hasWorldOpen()) return;
 
     if (mPlayState == PlayState::Paused) {
+        if (mAudioComponentSystem) mAudioComponentSystem->setPaused(false);
         mPlayState = PlayState::Playing;
         return;
     }
@@ -485,11 +491,15 @@ void SceneViewportLayer::play() {
     mScriptSystem->onWorldLoaded(); // instantiate + onCreate before the first update/step
 #endif
     if (not mCameraControllerSystem) mCameraControllerSystem.emplace(mRegistry, Aello::Input::instance());
+    if (not mAudioComponentSystem) mAudioComponentSystem.emplace(mRegistry);
+    mAudioComponentSystem->onWorldLoaded(); // playOnStart clips fire before the first update/step
     mPlayState = PlayState::Playing;
 }
 
 void SceneViewportLayer::pause() {
-    if (mPlayState == PlayState::Playing) mPlayState = PlayState::Paused;
+    if (mPlayState != PlayState::Playing) return;
+    if (mAudioComponentSystem) mAudioComponentSystem->setPaused(true);
+    mPlayState = PlayState::Paused;
 }
 
 void SceneViewportLayer::stop() {
@@ -514,6 +524,10 @@ void SceneViewportLayer::stop() {
     if (mCameraControllerSystem) {
         mCameraControllerSystem->shutdown();
         mCameraControllerSystem.reset();
+    }
+    if (mAudioComponentSystem) {
+        mAudioComponentSystem->shutdown();
+        mAudioComponentSystem.reset();
     }
     mPlayState = PlayState::Stopped;
     markLightsDirty();

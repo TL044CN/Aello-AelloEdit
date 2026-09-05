@@ -18,6 +18,7 @@
 #include "AelloEdit/LightGizmoRenderable.hpp"
 #include "AelloEdit/PrimitiveMeshes.hpp"
 
+#include <Aello/Audio/AudioComponentSystem.hpp>
 #include <Aello/Camera/CameraControllerSystem.hpp>
 #include <Aello/ECS/Entity.hpp>
 #include <Aello/ECS/Registry.hpp>
@@ -145,6 +146,11 @@ private:
     ///        scripting-gated: a core engine feature, independent of whether
     ///        AelloScript is compiled in.
     std::optional<CameraControllerSystem> mCameraControllerSystem;
+
+    /// @brief Plays AudioComponent clips while playing (playOnStart on world
+    ///        load, looping voices stopped on Stop); emplaced in play(), reset
+    ///        in stop()/teardownOpenWorld().
+    std::optional<AudioComponentSystem> mAudioComponentSystem;
 #ifdef AELLO_EDIT_HAS_SCRIPTING
     /// @brief Runs the ScriptComponent behaviors while playing - update() before
     ///        the physics step, dispatchCollisions() after. Emplaced in play(),
