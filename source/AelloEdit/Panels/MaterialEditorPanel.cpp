@@ -298,6 +298,12 @@ void MaterialEditorPanel::drawContent() {
     if (ImGui::SliderFloat("Metallic", &mEditData.metallic, 0.0f, 1.0f)) changed = true;
     if (ImGui::ColorEdit3("Emissive", &mEditData.emissive.x, ImGuiColorEditFlags_Float | ImGuiColorEditFlags_HDR))
         changed = true;
+    if (ImGui::ColorEdit3("Tint", &mEditData.tint.x)) changed = true;
+    ImGui::SameLine();
+    if (ImGui::SmallButton("Reset##tint")) {
+        mEditData.tint = glm::vec3(1.0f);
+        changed = true;
+    }
 
     ImGui::Separator();
     if (drawTextureSection()) changed = true;

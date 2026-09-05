@@ -58,7 +58,7 @@ void request(const std::filesystem::path& projectAudioDir, const std::string& cu
 void draw() {
     if (not gPicker.active) return;
 
-    const char* ceDialogId = "AudioPickerModal";
+    constexpr const char* ceDialogId = "AudioPickerModal";
     if (gPicker.openPopupRequested) {
         ImGui::OpenPopup(ceDialogId);
         gPicker.openPopupRequested = false;

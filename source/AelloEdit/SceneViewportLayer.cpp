@@ -46,6 +46,7 @@
 
 #ifdef AELLO_EDIT_HAS_SCRIPTING
 #include <Aello_Script/Native/BehaviorRegistry.hpp>
+#include <Aello_Script/SceneCommands.hpp>
 #ifdef AELLO_SCRIPT_HAS_MANAGED
 #include <Aello_Script/IScriptAsset.hpp>
 #endif
@@ -199,7 +200,7 @@ void SceneViewportLayer::onUpdate(float deltaTime, IRenderer& renderer) {
         applyOpenWorld(path, renderer);
     }
 
-    if (mPendingClose || not mPendingRebuilds.empty() || not mPendingDeletes.empty()) {
+    if (mPendingClose || mPendingStop || not mPendingRebuilds.empty() || not mPendingDeletes.empty()) {
         std::vector<Entity> rebuilds = std::move(mPendingRebuilds);
         std::vector<Entity> deletes = std::move(mPendingDeletes);
         mPendingRebuilds.clear();
@@ -207,7 +208,11 @@ void SceneViewportLayer::onUpdate(float deltaTime, IRenderer& renderer) {
         renderer.waitIdle();
         if (mPendingClose) {
             mPendingClose = false;
+            mPendingStop = false;
             teardownOpenWorld(renderer);
+        } else if (mPendingStop) {
+            mPendingStop = false;
+            resetWorldToAuthored(renderer);
         } else {
             for (Entity entity : rebuilds)
                 applyRenderableRebuild(entity, renderer);
@@ -243,6 +248,16 @@ void SceneViewportLayer::onUpdate(float deltaTime, IRenderer& renderer) {
                     syncTransformToRenderable(entity);
                 markLightsDirty();
             }
+#ifdef AELLO_EDIT_HAS_SCRIPTING
+            // Entities a script asked to destroy this frame (from OnUpdate or
+            // OnCollision), torn down now that the step is done.
+            for (Entity dead : Script::SceneCommands::instance().takeDestroyRequests())
+                despawnLiveEntity(dead, renderer);
+            for (const auto& request : Script::SceneCommands::instance().takeTintRequests())
+                applyRenderTint(request.entity, request.color);
+            for (const auto& request : Script::SceneCommands::instance().takeMaterialFrameRequests())
+                applyRenderMaterialFrame(request.entity, request.index);
+#endif
         }
         updateLightsFromRegistry(mRegistry);
         ensureViewportLighting();
@@ -435,8 +450,9 @@ void SceneViewportLayer::openWorld(const std::filesystem::path& path) {
 void SceneViewportLayer::teardownOpenWorld(IRenderer& renderer) {
     if (not hasWorldOpen()) return;
     mPlayState = PlayState::Stopped;
-    mPlaySnapshot.clear();
+    mPendingStop = false;
 #ifdef AELLO_EDIT_HAS_SCRIPTING
+    Script::SceneCommands::instance().clear();
     if (mScriptSystem) {
         mScriptSystem->shutdown();
         mScriptSystem.reset();
@@ -476,17 +492,12 @@ void SceneViewportLayer::play() {
         return;
     }
 
-    mPlaySnapshot.clear();
-    mPlaySnapshot.reserve(mLiveEntities.size());
-    for (Entity entity : mLiveEntities) {
-        PlaySnapshotEntry snapshot{entity, std::nullopt, std::nullopt};
-        if (Transform* transform = mRegistry.tryGet<Transform>(entity)) snapshot.transform = *transform;
-        if (Physics::RigidBody* body = mRegistry.tryGet<Physics::RigidBody>(entity)) snapshot.velocity = body->velocity;
-        mPlaySnapshot.push_back(snapshot);
-    }
+    // No pre-play snapshot: Stop re-instantiates the world from mWorldData, which
+    // resets transforms, velocities, and any entities a script spawned/destroyed.
     if (not mPhysics) mPhysics.emplace(mRegistry, mWorldData.metadata.gravity);
     mPhysics->setGravity(mWorldData.metadata.gravity);
 #ifdef AELLO_EDIT_HAS_SCRIPTING
+    Script::SceneCommands::instance().clear();
     if (not mScriptSystem) mScriptSystem.emplace(mRegistry, mScriptBackend, Aello::Input::instance());
     mScriptSystem->onWorldLoaded(); // instantiate + onCreate before the first update/step
 #endif
@@ -504,23 +515,58 @@ void SceneViewportLayer::pause() {
 
 void SceneViewportLayer::stop() {
     if (mPlayState == PlayState::Stopped) return;
+    // Deferred to onUpdate(): resetWorldToAuthored() needs a renderer, and tears
+    // down + re-instantiates every entity, not safe mid-frame.
+    mPendingStop = true;
+}
 
-    for (const PlaySnapshotEntry& snapshot : mPlaySnapshot) {
-        if (not mRegistry.isValid(snapshot.entity)) continue;
-        if (snapshot.transform) {
-            if (Transform* transform = mRegistry.tryGet<Transform>(snapshot.entity)) *transform = *snapshot.transform;
-        }
-        if (Physics::RigidBody* body = mRegistry.tryGet<Physics::RigidBody>(snapshot.entity))
-            body->velocity = snapshot.velocity.value_or(glm::vec3(0.0f));
-        syncTransformToRenderable(snapshot.entity);
+void SceneViewportLayer::despawnLiveEntity(Entity entity, IRenderer& renderer) {
+    auto it = std::find(mLiveEntities.begin(), mLiveEntities.end(), entity);
+    if (it == mLiveEntities.end()) return;
+
+    if (RenderableRef* ref = mRegistry.tryGet<RenderableRef>(entity)) {
+        if (ref->renderable) ref->renderable->onDestroy(renderer);
     }
-    mPlaySnapshot.clear();
+    if (mRegistry.isValid(entity)) mRegistry.destroy(entity);
+    mLiveEntities.erase(it);
+    if (mSelectedEntity == entity) clearSelection();
+    markLightsDirty();
+}
+
+void SceneViewportLayer::applyRenderTint(Entity entity, const glm::vec3& color) {
+    RenderableRef* ref = mRegistry.tryGet<RenderableRef>(entity);
+    if (not ref || not ref->renderable) return;
+    if (auto* sprite = dynamic_cast<RSprite*>(ref->renderable.get())) {
+        if (ref->pipeline) sprite->setColor(*ref->pipeline, color);
+    } else if (auto* mesh = dynamic_cast<RMesh*>(ref->renderable.get())) {
+        mesh->setTint(color);
+    }
+}
+
+void SceneViewportLayer::applyRenderMaterialFrame(Entity entity, int index) {
+    RenderableRef* ref = mRegistry.tryGet<RenderableRef>(entity);
+    if (not ref || not ref->renderable) return;
+    if (auto* sprite = dynamic_cast<RSprite*>(ref->renderable.get())) {
+        if (ref->pipeline) sprite->setMaterialFrame(*ref->pipeline, index);
+    } else if (auto* mesh = dynamic_cast<RMesh*>(ref->renderable.get())) {
+        mesh->setMaterialFrame(index);
+    }
+}
+
+void SceneViewportLayer::resetWorldToAuthored(IRenderer& renderer) {
+    if (not hasWorldOpen()) {
+        mPlayState = PlayState::Stopped;
+        return;
+    }
+
 #ifdef AELLO_EDIT_HAS_SCRIPTING
     if (mScriptSystem) {
-        mScriptSystem->shutdown();
+        mScriptSystem->shutdown(); // OnDestroy runs while the entities still exist
         mScriptSystem.reset();
     }
+    Script::SceneCommands::instance().clear();
 #endif
+    mPhysics.reset();
     if (mCameraControllerSystem) {
         mCameraControllerSystem->shutdown();
         mCameraControllerSystem.reset();
@@ -529,6 +575,16 @@ void SceneViewportLayer::stop() {
         mAudioComponentSystem->shutdown();
         mAudioComponentSystem.reset();
     }
+
+    destroyEntities(mRegistry, renderer);
+    for (Entity entity : mLiveEntities) {
+        if (mRegistry.isValid(entity)) mRegistry.destroy(entity);
+    }
+    mLiveEntities.clear();
+    clearSelection();
+
+    mLiveEntities = mWorldAsset->instantiate(mWorldData, mRegistry, renderer, mRenderTarget.get());
+
     mPlayState = PlayState::Stopped;
     markLightsDirty();
 

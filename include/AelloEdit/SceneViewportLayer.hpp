@@ -171,15 +171,12 @@ private:
     PlayState mPlayState = PlayState::Stopped;
     GizmoMode mGizmoMode = GizmoMode::Translate;
 
-    /// @brief One live entity's pre-play simulation state, restored on stop().
-    ///        Physics only mutates Transform.position and RigidBody::velocity
-    ///        (linear-only) so that's all this stashes.
-    struct PlaySnapshotEntry {
-        Entity entity;
-        std::optional<Transform> transform;
-        std::optional<glm::vec3> velocity;
-    };
-    std::vector<PlaySnapshotEntry> mPlaySnapshot;
+    /// @brief Set by stop(); handled in onUpdate() where a renderer is in scope
+    ///        (like mPendingClose). Leaving Play tears every live entity down
+    ///        and re-instantiates the world from mWorldData, so a script's
+    ///        Play-mode spawns/destroys and physics all reset to the authored
+    ///        state.
+    bool mPendingStop = false;
 
     std::shared_ptr<IRenderTarget> mRenderTarget;
     OrbitCameraController* mOrbitController = nullptr; ///< Non-owning - owned by ILayer::mCameraController
@@ -265,6 +262,24 @@ private:
     ///        before destroying it and dropping its placement from mWorldData.
     void applyEntityDelete(Entity entity, IRenderer& renderer);
 
+    /// @brief Destroy a live entity mid-Play (a script asked for it): renderable
+    ///        teardown + registry destroy + drop from mLiveEntities, but leaves
+    ///        mWorldData untouched. Unlike applyEntityDelete, this is a
+    ///        simulation event, not an authoring edit.
+    void despawnLiveEntity(Entity entity, IRenderer& renderer);
+
+    /// @brief Retint an entity's live renderable (RSprite/RMesh) mid-Play, a
+    ///        script's SceneCommands::requestTint drained. Play-only, never
+    ///        touches mWorldData; Stop re-instantiates the authored look.
+    void applyRenderTint(Entity entity, const glm::vec3& color);
+    void applyRenderMaterialFrame(Entity entity, int index);
+
+    /// @brief Leave Play mode: tear every live entity down and re-instantiate
+    ///        the world from mWorldData, plus the system shutdowns and camera
+    ///        restore stop() needs. Deferred through mPendingStop so a renderer
+    ///        is in scope.
+    void resetWorldToAuthored(IRenderer& renderer);
+
     /// @brief Whether `candidate` (a materialPath string as stored in
     ///        EntityData/SpriteComponent, possibly relative) refers to the same
     ///        material as `changedPath` (already-resolved/absolute) - resolves
@@ -327,7 +342,7 @@ public:
     /// @return The names
     std::vector<std::string> scriptBehaviorNames() const;
 
-    /// @brief A behavior's [Serialized] fields, for the Inspector's per-script
+    /// @brief A behavior's [Parameter] fields, for the Inspector's per-script
     ///        property editor
     /// @param behaviorName A name from scriptBehaviorNames()
     /// @return The descriptors, empty for a native behavior or when the

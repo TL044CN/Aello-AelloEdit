@@ -296,16 +296,24 @@ Script::ScriptProperty::ValueType defaultPropertyValue(Script::ScriptPropertyTyp
     return {};
 }
 
-/// @brief Find `component.properties`' entry named `descriptor.name`,
-///        appending a freshly-defaulted one if there isn't one yet, and
-///        resetting it if its stored type drifted from `descriptor.type`
+/// @brief The value a freshly-seen property starts at: the script field's own
+///        C# default when the managed side reported one, otherwise the type's zero
+Script::ScriptProperty::ValueType seedValue(const Script::PropertyDescriptor& descriptor) {
+    if (descriptor.defaultValue.empty()) return defaultPropertyValue(descriptor.type);
+    return Script::scriptPropertyValueFromString(descriptor.type, descriptor.defaultValue);
+}
+
+/// @brief Find `component.properties`' entry named `descriptor.name`, appending
+///        one seeded with the script field's C# default if there isn't one yet,
+///        and re-seeding it if its stored type drifted from `descriptor.type`.
+///        An existing same-type entry keeps its authored value.
 Script::ScriptProperty& findOrCreateProperty(Script::ScriptComponent& component,
                                              const Script::PropertyDescriptor& descriptor) {
     for (Script::ScriptProperty& property : component.properties) {
         if (property.name != descriptor.name) continue;
         if (property.type != descriptor.type) {
             property.type = descriptor.type;
-            property.value = defaultPropertyValue(descriptor.type);
+            property.value = seedValue(descriptor);
         }
         return property;
     }
@@ -313,12 +321,12 @@ Script::ScriptProperty& findOrCreateProperty(Script::ScriptComponent& component,
     Script::ScriptProperty property;
     property.name = descriptor.name;
     property.type = descriptor.type;
-    property.value = defaultPropertyValue(descriptor.type);
+    property.value = seedValue(descriptor);
     component.properties.push_back(std::move(property));
     return component.properties.back();
 }
 
-/// @brief One widget per [Serialized] field the current script declares -
+/// @brief One widget per [Parameter] field the current script declares -
 ///        native behaviors and a script name with no CoreCLR descriptors both
 ///        just draw nothing
 bool drawScriptProperties(Script::ScriptComponent& component, SceneViewportLayer& scene) {
@@ -395,7 +403,7 @@ bool drawScriptProperties(Script::ScriptComponent& component, SceneViewportLayer
 /// @brief A Select button opening ScriptPickerModal (browses the project's
 ///        scripts/*.cs files), a combo of already-known behavior names
 ///        (native builtins have no file to pick from, only a BehaviorRegistry
-///        name), and, for a managed script, one widget per [Serialized] field
+///        name), and, for a managed script, one widget per [Parameter] field
 bool drawScriptComponent(void* componentPtr, SceneViewportLayer& scene, Entity /*entity*/) {
     auto& component = *static_cast<Script::ScriptComponent*>(componentPtr);
     bool changed = false;
