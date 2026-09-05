@@ -18,6 +18,7 @@
 #include <Aello/Renderer/VertexBuffer.hpp>
 
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <optional>
 
@@ -68,8 +69,11 @@ public:
     /// @param selected The selected entity - its camera draws highlighted and
     ///                 gets the translucent fill; std::nullopt for none
     /// @param aspectRatio The viewport width / height the frustum is shaped for
+    /// @param isVisible A camera entity is skipped entirely (no frustum drawn)
+    ///                  when this returns false; lets the caller honor its own
+    ///                  editor/Play visibility toggle
     void rebuild(Aello::IRenderer& renderer, Aello::Registry& registry, std::optional<Aello::Entity> selected,
-                 float aspectRatio);
+                 float aspectRatio, const std::function<bool(Aello::Entity)>& isVisible);
 };
 
 } // namespace Aello::Edit

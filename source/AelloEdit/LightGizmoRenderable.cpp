@@ -135,8 +135,8 @@ void RLightGizmos::onDestroy(Aello::IRenderer& renderer) {
     mVertexCount = 0;
 }
 
-void RLightGizmos::rebuild(Aello::IRenderer& renderer, Aello::Registry& registry,
-                           std::optional<Aello::Entity> selected) {
+void RLightGizmos::rebuild(Aello::IRenderer& renderer, Aello::Registry& registry, std::optional<Aello::Entity> selected,
+                           const std::function<bool(Aello::Entity)>& isVisible) {
     static constexpr glm::vec3 ceLocalForward{0.0f, 0.0f, -1.0f};
 
     std::vector<LineVertex> vertices;
@@ -148,18 +148,22 @@ void RLightGizmos::rebuild(Aello::IRenderer& renderer, Aello::Registry& registry
     };
 
     registry.each<Aello::PointLightComponent>([&](Aello::Entity entity, Aello::PointLightComponent& light) {
+        if (not isVisible(entity)) return;
         appendWireSphere(vertices, transformPosition(registry, entity), light.range, tint(entity, light.color));
     });
     registry.each<Aello::SpotLightComponent>([&](Aello::Entity entity, Aello::SpotLightComponent& light) {
+        if (not isVisible(entity)) return;
         glm::vec3 dir = transformOrientation(registry, entity) * ceLocalForward;
         appendCone(vertices, transformPosition(registry, entity), dir, light.outerConeAngle, light.range,
                    tint(entity, light.color));
     });
     registry.each<Aello::DirectionalLightComponent>([&](Aello::Entity entity, Aello::DirectionalLightComponent& light) {
+        if (not isVisible(entity)) return;
         glm::vec3 dir = transformOrientation(registry, entity) * ceLocalForward;
         appendArrow(vertices, transformPosition(registry, entity), dir, 2.0f, tint(entity, light.color));
     });
     registry.each<Aello::Transform>([&](Aello::Entity entity, Aello::Transform& transform) {
+        if (not isVisible(entity)) return;
         bool isSelected = selected && selected->index == entity.index && selected->generation == entity.generation;
         appendAxisCross(vertices, transform.position, transform.orientation, 0.4f, isSelected ? 1.0f : 0.5f);
     });

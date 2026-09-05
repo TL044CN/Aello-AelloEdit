@@ -18,6 +18,7 @@
 #include <Aello/Renderer/VertexBuffer.hpp>
 
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <optional>
 
@@ -55,7 +56,10 @@ public:
     /// @param registry The scene registry to read the collider/Transform from
     /// @param selected The selected entity, or std::nullopt for none (empty
     ///                 buffer - nothing is drawn unless an entity is selected)
-    void rebuild(Aello::IRenderer& renderer, Aello::Registry& registry, std::optional<Aello::Entity> selected);
+    /// @param isVisible Nothing is drawn if the selected entity fails this;
+    ///                  lets the caller honor its own editor/Play visibility toggle
+    void rebuild(Aello::IRenderer& renderer, Aello::Registry& registry, std::optional<Aello::Entity> selected,
+                 const std::function<bool(Aello::Entity)>& isVisible);
 };
 
 } // namespace Aello::Edit

@@ -17,6 +17,7 @@
 #include <Aello/Renderer/VertexBuffer.hpp>
 
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <optional>
 
@@ -55,7 +56,11 @@ public:
     /// @param registry The scene registry to read light components from
     /// @param selected The currently selected entity, drawn highlighted (the
     ///                 others dimmed) - std::nullopt for none
-    void rebuild(Aello::IRenderer& renderer, Aello::Registry& registry, std::optional<Aello::Entity> selected);
+    /// @param isVisible An entity's light/axis-cross gizmo is skipped entirely
+    ///                  when this returns false; lets the caller honor its own
+    ///                  editor/Play visibility toggle
+    void rebuild(Aello::IRenderer& renderer, Aello::Registry& registry, std::optional<Aello::Entity> selected,
+                 const std::function<bool(Aello::Entity)>& isVisible);
 };
 
 } // namespace Aello::Edit

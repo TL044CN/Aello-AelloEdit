@@ -285,6 +285,7 @@ void SceneViewportLayer::refreshLightGizmos(IRenderer& renderer) {
     };
     auto mixEntity = [&](Entity entity) {
         mix(static_cast<float>(entity.index));
+        mix(isEntityViewportVisible(entity) ? 1.0f : 0.0f);
         if (mRegistry.has<Transform>(entity)) {
             const Transform& transform = mRegistry.get<Transform>(entity);
             mix(transform.position.x);
@@ -309,11 +310,14 @@ void SceneViewportLayer::refreshLightGizmos(IRenderer& renderer) {
         mixEntity(e);
     });
     if (mSelectedEntity) mix(static_cast<float>(mSelectedEntity->index + 1));
+    mix(mPlayState == PlayState::Playing ? 1.0f : 0.0f);
 
     if (signature == mLightGizmoSignature) return;
     mLightGizmoSignature = signature;
     renderer.waitIdle();
-    mLightGizmos->rebuild(renderer, mRegistry, mSelectedEntity);
+    mLightGizmos->rebuild(renderer, mRegistry, mSelectedEntity, [this](Entity e) {
+        return isEntityViewportVisible(e);
+    });
 }
 
 void SceneViewportLayer::refreshColliderGizmos(IRenderer& renderer) {
@@ -333,6 +337,7 @@ void SceneViewportLayer::refreshColliderGizmos(IRenderer& renderer) {
     if (mSelectedEntity && mRegistry.isValid(*mSelectedEntity)) {
         Entity entity = *mSelectedEntity;
         mix(static_cast<float>(entity.index + 1));
+        mix(isEntityViewportVisible(entity) ? 1.0f : 0.0f);
         if (const Transform* transform = mRegistry.tryGet<Transform>(entity)) {
             mixVec3(transform->position);
             mix(transform->orientation.x + transform->orientation.y + transform->orientation.z +
@@ -356,10 +361,14 @@ void SceneViewportLayer::refreshColliderGizmos(IRenderer& renderer) {
         }
     }
 
+    mix(mPlayState == PlayState::Playing ? 1.0f : 0.0f);
+
     if (signature == mColliderGizmoSignature) return;
     mColliderGizmoSignature = signature;
     renderer.waitIdle();
-    mColliderGizmos->rebuild(renderer, mRegistry, mSelectedEntity);
+    mColliderGizmos->rebuild(renderer, mRegistry, mSelectedEntity, [this](Entity e) {
+        return isEntityViewportVisible(e);
+    });
 }
 
 void SceneViewportLayer::refreshCameraGizmos(IRenderer& renderer) {
@@ -372,6 +381,7 @@ void SceneViewportLayer::refreshCameraGizmos(IRenderer& renderer) {
     };
     auto mixCamera = [&](Entity entity, float a, float nearPlane, float farPlane) {
         mix(static_cast<float>(entity.index + 1));
+        mix(isEntityViewportVisible(entity) ? 1.0f : 0.0f);
         if (const Transform* transform = mRegistry.tryGet<Transform>(entity)) {
             mix(transform->position.x);
             mix(transform->position.y);
@@ -391,11 +401,14 @@ void SceneViewportLayer::refreshCameraGizmos(IRenderer& renderer) {
     });
     if (mSelectedEntity) mix(static_cast<float>(mSelectedEntity->index + 1) * 7.0f);
     mix(getAspectRatio() * 1000.0f);
+    mix(mPlayState == PlayState::Playing ? 1.0f : 0.0f);
 
     if (signature == mCameraGizmoSignature) return;
     mCameraGizmoSignature = signature;
     renderer.waitIdle();
-    mCameraGizmos->rebuild(renderer, mRegistry, mSelectedEntity, getAspectRatio());
+    mCameraGizmos->rebuild(renderer, mRegistry, mSelectedEntity, getAspectRatio(), [this](Entity e) {
+        return isEntityViewportVisible(e);
+    });
 }
 
 bool SceneViewportLayer::onCursorMove(const CursorEvent& /*event*/) {

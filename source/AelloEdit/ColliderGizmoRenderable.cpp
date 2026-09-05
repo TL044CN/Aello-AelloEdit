@@ -115,10 +115,11 @@ void RColliderGizmos::onDestroy(Aello::IRenderer& renderer) {
 }
 
 void RColliderGizmos::rebuild(Aello::IRenderer& renderer, Aello::Registry& registry,
-                              std::optional<Aello::Entity> selected) {
+                              std::optional<Aello::Entity> selected,
+                              const std::function<bool(Aello::Entity)>& isVisible) {
     std::vector<LineVertex> vertices;
 
-    if (selected && registry.isValid(*selected)) {
+    if (selected && registry.isValid(*selected) && isVisible(*selected)) {
         Aello::Entity entity = *selected;
         glm::vec3 position(0.0f);
         glm::quat orientation(1.0f, 0.0f, 0.0f, 0.0f);

@@ -179,11 +179,13 @@ void RCameraGizmos::onDestroy(Aello::IRenderer& renderer) {
 }
 
 void RCameraGizmos::rebuild(Aello::IRenderer& renderer, Aello::Registry& registry,
-                            std::optional<Aello::Entity> selected, float aspectRatio) {
+                            std::optional<Aello::Entity> selected, float aspectRatio,
+                            const std::function<bool(Aello::Entity)>& isVisible) {
     std::vector<GizmoVertex> lines;
     std::vector<GizmoVertex> fill;
 
     registry.each<Aello::PerspectiveCameraComponent>([&](Aello::Entity entity, Aello::PerspectiveCameraComponent& cam) {
+        if (not isVisible(entity)) return;
         bool sel = isSameEntity(selected, entity);
         glm::mat4 world = cameraWorldMatrix(registry, entity);
         float drawFar = std::min(cam.farPlane, ceMaxDrawDepth);
@@ -200,6 +202,7 @@ void RCameraGizmos::rebuild(Aello::IRenderer& renderer, Aello::Registry& registr
 
     registry.each<Aello::OrthographicCameraComponent>(
         [&](Aello::Entity entity, Aello::OrthographicCameraComponent& cam) {
+            if (not isVisible(entity)) return;
             bool sel = isSameEntity(selected, entity);
             glm::mat4 world = cameraWorldMatrix(registry, entity);
             float drawFar = std::min(cam.farPlane, ceMaxDrawDepth);
