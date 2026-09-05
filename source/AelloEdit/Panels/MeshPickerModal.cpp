@@ -19,6 +19,7 @@
 #include <algorithm>
 #include <array>
 #include <cstring>
+#include <string>
 #include <vector>
 
 namespace Aello::Edit::MeshPickerModal {
@@ -36,7 +37,9 @@ struct PendingPicker {
 PendingPicker gPicker;
 
 bool isMeshFile(const std::filesystem::path& path) {
-    return path.extension() == ".obj";
+    if (path.extension() == ".obj") return true;
+    std::string name = path.filename().string();
+    return name.ends_with(".mesh.xml");
 }
 
 } // namespace

@@ -250,6 +250,13 @@ ChromeLayer::ChromeLayer(ResourceManager& resourceManager, IRenderer& renderer, 
     mResourceBrowser.setOnEditAtlasRequested([this](std::filesystem::path path) {
         mAtlasEditor.openExisting(path);
     });
+    mResourceBrowser.setOnModelImported([this](std::string meshRef) {
+        if (not mSceneViewport.hasWorldOpen()) return;
+        std::string name = meshRef;
+        if (auto dot = name.rfind('.'); dot != std::string::npos) name = name.substr(dot + 1);
+        mSceneViewport.select(mSceneViewport.addMeshEntity(meshRef, name));
+        mResourceBrowser.refresh();
+    });
 }
 
 bool ChromeLayer::onAssetReloaded(const AssetReloadedEvent& /*event*/) {

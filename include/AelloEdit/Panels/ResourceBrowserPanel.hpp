@@ -104,6 +104,10 @@ private:
     ///        setOnEditAtlasRequested()
     std::function<void(std::filesystem::path)> mOnEditAtlasRequested;
 
+    /// @brief Fired after "+ Import Model" finishes, with the new `.mesh.xml`'s
+    ///        `$`-id (see setOnModelImported())
+    std::function<void(std::string)> mOnModelImported;
+
     /// @brief Draw the "+ New Atlas" button - imports a texture (same
     ///        picker+copy-into-project flow as drawImportButton()) then fires
     ///        mOnNewAtlasRequested with the imported copy's own path
@@ -118,6 +122,13 @@ private:
     ///        materials/ dir (copying any referenced textures into textures/),
     ///        and loads it
     void drawImportMtlButton();
+
+    /// @brief Draw the "+ Import Model" button: picks a Wavefront `.obj`, copies
+    ///        it into models/, writes one standalone `<Material>` XML per `usemtl`
+    ///        group (copying any referenced textures into textures/), writes a
+    ///        native `models/<stem>.mesh.xml` binding each group to its material,
+    ///        registers every `$`-id, and fires mOnModelImported
+    void drawImportModelButton();
 
     /// @brief Draw the "+ New Entity" button - prompts for a name (via
     ///        FileDialog::requestPromptText) and creates a blank prefab (a
@@ -243,6 +254,12 @@ public:
     /// @param callback Takes the atlas manifest's own .xml path
     void setOnEditAtlasRequested(std::function<void(std::filesystem::path)> callback) {
         mOnEditAtlasRequested = std::move(callback);
+    }
+
+    /// @brief Set the callback fired after "+ Import Model" completes
+    /// @param callback Takes the imported `.mesh.xml`'s `$`-id
+    void setOnModelImported(std::function<void(std::string)> callback) {
+        mOnModelImported = std::move(callback);
     }
 
     /// @brief Call from ChromeLayer::onAssetReloaded() (Application dispatches

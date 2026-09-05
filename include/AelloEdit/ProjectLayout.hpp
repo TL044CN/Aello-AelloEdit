@@ -34,7 +34,7 @@ inline constexpr std::array<AssetDir, 9> ceAssetDirs{{
     {"materials", "material.", ".xml"},
     {"textures", "texture.", ".png .jpg .jpeg .ktx2"},
     {"atlases", "atlas.", ".xml"},
-    {"models", "mesh.", ".obj"},
+    {"models", "mesh.", ".obj .xml"},
     {"entities", "entity.", ".xml"},
     {"fonts", "font.", ".ttf .otf"},
     {"audio", "sound.", ".wav .mp3 .ogg"},

@@ -37,7 +37,10 @@
 
 #include <array>
 #include <cstring>
+#include <filesystem>
 #include <string>
+#include <string_view>
+#include <system_error>
 #include <typeindex>
 #include <utility>
 #include <vector>
@@ -51,6 +54,28 @@ namespace {
 const char* displayRef(const std::string& ref) {
     if (ref.empty()) return "(none)";
     return AssetId::hasReferencePrefix(ref) ? ref.c_str() + 1 : ref.c_str();
+}
+
+/// @brief Whether a MeshComponent's mesh ref points at a native `.mesh.xml`
+///        (which binds its own per-submesh materials, so the component's
+///        Material field is unused)
+/// @param ref The MeshComponent::mesh value ("$mesh.x" / "%path" / a raw path)
+/// @return True if a `models/<stem>.mesh.xml` backs that reference
+bool meshRefIsManifest(const std::string& ref) {
+    if (ref.ends_with(".mesh.xml")) return true;
+    if (ref.empty()) return false;
+
+    std::string stem;
+    if (ref.starts_with("$mesh.")) {
+        stem = ref.substr(std::string_view("$mesh.").size());
+    } else {
+        std::string bare = AssetId::hasReferencePrefix(ref) ? ref.substr(1) : ref;
+        stem = std::filesystem::path(bare).stem().string();
+    }
+    if (stem.empty()) return false;
+
+    std::error_code ec;
+    return std::filesystem::exists(getComponentDrawProjectDirectory() / "models" / (stem + ".mesh.xml"), ec);
 }
 
 bool gSpriteMaterialJustPicked = false;
@@ -103,15 +128,21 @@ bool drawMeshComponent(void* componentPtr, SceneViewportLayer& /*scene*/, Entity
         });
     }
 
-    ImGui::TextUnformatted("Material:");
-    ImGui::SameLine();
-    ImGui::TextDisabled("%s", displayRef(mesh.material));
-    if (ImGui::SmallButton("Select##MeshMaterial")) {
-        MaterialPickerModal::request(getComponentDrawProjectDirectory() / "materials", mesh.material,
-                                     [&mesh](std::string picked) {
-                                         mesh.material = std::move(picked);
-                                         gMeshFieldJustPicked = true;
-                                     });
+    if (meshRefIsManifest(mesh.mesh)) {
+        ImGui::TextUnformatted("Material:");
+        ImGui::SameLine();
+        ImGui::TextDisabled("(per submesh, from the mesh)");
+    } else {
+        ImGui::TextUnformatted("Material:");
+        ImGui::SameLine();
+        ImGui::TextDisabled("%s", displayRef(mesh.material));
+        if (ImGui::SmallButton("Select##MeshMaterial")) {
+            MaterialPickerModal::request(getComponentDrawProjectDirectory() / "materials", mesh.material,
+                                         [&mesh](std::string picked) {
+                                             mesh.material = std::move(picked);
+                                             gMeshFieldJustPicked = true;
+                                         });
+        }
     }
 
     return changed;

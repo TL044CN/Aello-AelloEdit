@@ -258,7 +258,7 @@ void ResourceBrowserPanel::rebuildRows() {
     appendUnloaded(mMeshRows,
                    filesUnder(mProjectDir / "models",
                               [](const auto& p) {
-                                  return p.extension() == ".obj";
+                                  return p.extension() == ".obj" || hasSuffix(p, ".mesh.xml");
                               }),
                    loadedFilenames(mResourceManager.getLoaded<IMeshAsset>()), IconKind::Mesh);
     appendUnloaded(mEntityRows,
@@ -381,6 +381,85 @@ void ResourceBrowserPanel::drawImportMtlButton() {
             refresh();
         } catch (const std::exception& e) {
             AELLO_LOG_WARNING("ResourceBrowserPanel", "Failed to import {}: {}", picked->string(), e.what());
+        }
+    });
+}
+
+void ResourceBrowserPanel::drawImportModelButton() {
+    if (not ImGui::SmallButton("+ Import Model")) return;
+
+    FileDialog::requestPickOpenFile("Import Model", {"*.obj"}, [this](std::optional<std::filesystem::path> picked) {
+        if (not picked) return;
+        try {
+            const std::string stem = picked->stem().string();
+
+            const std::filesystem::path modelsDir = mProjectDir / "models";
+            const std::filesystem::path materialsDir = mProjectDir / "materials";
+            const std::filesystem::path texturesDir = mProjectDir / "textures";
+            std::filesystem::create_directories(modelsDir);
+            std::filesystem::create_directories(materialsDir);
+            std::filesystem::create_directories(texturesDir);
+
+            auto copyInto = [](const std::filesystem::path& src, const std::filesystem::path& dest) {
+                std::error_code ec;
+                if (std::filesystem::exists(dest) && std::filesystem::equivalent(src, dest, ec)) return;
+                std::filesystem::copy_file(src, dest, std::filesystem::copy_options::overwrite_existing);
+            };
+
+            copyInto(*picked, modelsDir / (stem + ".obj"));
+
+            auto sourceMesh = mResourceManager.load<IMeshAsset>(*picked);
+            std::vector<std::string> groups = sourceMesh->getMaterialNames();
+            std::optional<std::filesystem::path> mtllib = sourceMesh->getMaterialLibraryPath();
+            const bool haveMtl = mtllib && mtllib->extension() == ".mtl" && std::filesystem::exists(*mtllib);
+
+            // One standalone <Material> XML per usemtl group: prefer the group's
+            // own .mtl block, copying its file-backed textures into textures/;
+            // fall back to a starter material when there is no usable .mtl.
+            auto writeMaterial = [&](const std::string& materialStem, std::optional<std::string> mtlBlockName) {
+                const std::filesystem::path xmlPath = materialsDir / (materialStem + ".xml");
+                if (haveMtl) {
+                    auto mtl = mtlBlockName ? mResourceManager.loadWithKey<IMaterialAsset>(
+                                                  mtllib->string() + "#" + *mtlBlockName, *mtllib, *mtlBlockName)
+                                            : mResourceManager.load<IMaterialAsset>(*mtllib);
+                    MaterialData data = *mtl->getData();
+                    for (auto& [binding, texture] : data.textures) {
+                        auto* ds = std::get_if<MaterialTextureBinding::DirectSource>(&texture.source);
+                        if (not ds || ds->isId) continue;
+                        std::filesystem::path src(ds->ref);
+                        if (not std::filesystem::exists(src)) continue;
+                        copyInto(src, texturesDir / src.filename());
+                        ds->ref = (std::filesystem::path("textures") / src.filename()).generic_string();
+                    }
+                    IMaterialAsset::writeNewFile(xmlPath, data);
+                } else {
+                    createStarterMaterial(mProjectDir, materialStem, mResourceManager);
+                }
+                mResourceManager.load<IMaterialAsset>(xmlPath);
+                const std::string id = ProjectLayout::friendlyAssetId(xmlPath, mProjectDir);
+                mResourceManager.registerAsset(id, xmlPath);
+                return std::string(1, AssetId::ceIdPrefix) + id;
+            };
+
+            std::vector<SubmeshSpec> specs;
+            if (groups.empty()) {
+                specs.push_back(SubmeshSpec{stem, writeMaterial(stem, std::nullopt), true});
+            } else {
+                for (const std::string& group : groups) {
+                    specs.push_back(SubmeshSpec{group, writeMaterial(stem + "_" + group, group), true});
+                }
+            }
+
+            const std::filesystem::path meshXmlPath = modelsDir / (stem + ".mesh.xml");
+            IMeshAsset::writeNewFile(meshXmlPath, specs, stem + ".obj", *picked);
+            mResourceManager.load<IMeshAsset>(meshXmlPath);
+            const std::string meshId = ProjectLayout::friendlyAssetId(meshXmlPath, mProjectDir);
+            mResourceManager.registerAsset(meshId, meshXmlPath);
+
+            refresh();
+            if (mOnModelImported) mOnModelImported(std::string(1, AssetId::ceIdPrefix) + meshId);
+        } catch (const std::exception& e) {
+            AELLO_LOG_WARNING("ResourceBrowserPanel", "Failed to import model {}: {}", picked->string(), e.what());
         }
     });
 }
@@ -639,6 +718,8 @@ void ResourceBrowserPanel::draw() {
                 drawImportButton("+ Add Mesh", "Add Mesh", {"*.obj"}, "models", [this](const std::filesystem::path& p) {
                     mResourceManager.load<IMeshAsset>(p);
                 });
+                ImGui::SameLine();
+                drawImportModelButton();
             });
         drawTab(
             "Entities", mEntityRows,

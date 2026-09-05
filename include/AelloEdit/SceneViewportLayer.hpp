@@ -498,6 +498,15 @@ public:
     /// @return The newly-created entity
     Entity addPrimitive(PrimitiveKind kind, PlaneAxis planeAxis = PlaneAxis::XZ);
 
+    /// @brief Spawn an entity with a MeshRenderable bound to `meshRef` (a
+    ///        canonical `$mesh.x` / `%path` reference) plus a Transform at the
+    ///        origin. Used by the Resources browser's "Import Model" flow. The
+    ///        caller should refresh the browser afterwards.
+    /// @param meshRef The mesh asset reference
+    /// @param name The entity's name
+    /// @return The newly-created entity
+    Entity addMeshEntity(const std::string& meshRef, const std::string& name);
+
     /// @brief Instantiate an existing .entity.xml prefab into the live scene
     ///        and add a matching prefab-referencing placement to mWorldData
     /// @details Not deferred like openWorld() - unlike opening a different

@@ -854,6 +854,20 @@ void SceneViewportLayer::notifyAssetChanged(const std::filesystem::path& path) {
                 queueRenderableRebuild(entity);
                 continue;
             }
+            // A native .mesh.xml entity rebuilds when the manifest itself, or any
+            // of its per-submesh materials, changes.
+            try {
+                auto meshAsset = mResourceManager.load<IMeshAsset>(AssetId::fromString(mesh->mesh));
+                bool hit = meshAsset->getPath() == path;
+                for (const SubmeshSpec& spec : meshAsset->getSubmeshSpecs()) {
+                    if (materialPathMatches(spec.materialRef, path)) hit = true;
+                }
+                if (hit) {
+                    queueRenderableRebuild(entity);
+                    continue;
+                }
+            } catch (const std::exception&) {
+            }
         }
         if (SpriteComponent* sprite = mRegistry.tryGet<SpriteComponent>(entity)) {
             if (materialPathMatches(sprite->materialPath, path)) queueRenderableRebuild(entity);
@@ -907,25 +921,46 @@ void SceneViewportLayer::applySpriteRebuild(Entity entity, IRenderer& renderer, 
 }
 
 void SceneViewportLayer::applyMeshRebuild(Entity entity, IRenderer& renderer, MeshComponent& mesh) {
-    if (mesh.mesh.empty() || mesh.material.empty()) return;
+    if (mesh.mesh.empty()) return;
 
     try {
         auto meshAsset = mResourceManager.load<IMeshAsset>(AssetId::fromString(mesh.mesh));
-        auto materialAsset = mResourceManager.load<IMaterialAsset>(AssetId::fromString(mesh.material));
 
         Transform* transform = mRegistry.tryGet<Transform>(entity);
         glm::vec3 center = transform ? transform->position : glm::vec3(0.0f);
         glm::vec3 scale = transform ? transform->scale : glm::vec3(1.0f);
         glm::quat orientation = transform ? transform->orientation : glm::quat(1.0f, 0.0f, 0.0f, 0.0f);
 
-        auto renderable = std::make_shared<RMesh>(materialAsset, meshAsset, center, scale.x, 0.0f, mRenderTarget.get());
-        renderable->setTransform(center, orientation, scale); // full 3D rotation + per-axis scale
-        renderable->onInit(renderer);
+        const bool multiSubmesh =
+            not meshAsset->getSubmeshSpecs().empty() ||
+            (meshAsset->getMaterialLibraryPath().has_value() && meshAsset->getMaterialNames().size() > 1);
+        if (not multiSubmesh && mesh.material.empty()) return;
+
+        std::shared_ptr<RMesh> renderable;
+        std::shared_ptr<IPipeline> primaryPipeline;
+        std::vector<std::shared_ptr<IPipeline>> submeshPipelines;
+        if (multiSubmesh) {
+            renderable =
+                std::make_shared<RMesh>(meshAsset, mResourceManager, center, scale.x, 0.0f, mRenderTarget.get());
+            renderable->setTransform(center, orientation, scale);
+            renderable->onInit(renderer);
+            submeshPipelines.reserve(renderable->getSubmeshCount());
+            for (std::size_t i = 0; i < renderable->getSubmeshCount(); ++i) {
+                submeshPipelines.push_back(renderable->getMaterial(i).pipeline);
+            }
+            primaryPipeline = renderable->getMaterial(0).pipeline;
+        } else {
+            auto materialAsset = mResourceManager.load<IMaterialAsset>(AssetId::fromString(mesh.material));
+            renderable = std::make_shared<RMesh>(materialAsset, meshAsset, center, scale.x, 0.0f, mRenderTarget.get());
+            renderable->setTransform(center, orientation, scale); // full 3D rotation + per-axis scale
+            renderable->onInit(renderer);
+            primaryPipeline = renderable->getMaterial().pipeline;
+        }
 
         if (RenderableRef* old = mRegistry.tryGet<RenderableRef>(entity)) {
             if (old->renderable) old->renderable->onDestroy(renderer);
         }
-        mRegistry.emplace<RenderableRef>(entity, renderable, renderable->getMaterial().pipeline);
+        mRegistry.emplace<RenderableRef>(entity, renderable, primaryPipeline, std::move(submeshPipelines));
     } catch (const std::exception& e) {
         AELLO_LOG_WARNING("SceneViewportLayer",
                           "Mesh material '{}' could not be loaded, leaving the previous renderable in place: {}",
@@ -1008,6 +1043,20 @@ Entity SceneViewportLayer::addPrimitive(PrimitiveKind kind, PlaneAxis planeAxis)
         add(Physics::SphereCollider{{}, 0.5f});
         add(Physics::RigidBody{});
     }
+
+    queueRenderableRebuild(entity);
+    markSceneDirty();
+    markLightsDirty();
+    return entity;
+}
+
+Entity SceneViewportLayer::addMeshEntity(const std::string& meshRef, const std::string& name) {
+    Entity entity = createEntity(name);
+    WorldEntityPlacement* placement = getPlacement(entity);
+
+    MeshComponent mesh{{}, meshRef, ""};
+    mRegistry.emplace<MeshComponent>(entity, mesh);
+    if (placement) placement->inlineEntity.set<MeshComponent>(std::move(mesh));
 
     queueRenderableRebuild(entity);
     markSceneDirty();
