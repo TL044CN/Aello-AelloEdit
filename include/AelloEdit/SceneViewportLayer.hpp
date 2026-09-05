@@ -49,14 +49,20 @@
 #include <utility>
 #include <vector>
 
+namespace Aello::ECS {
+struct SpriteComponent;
+struct MeshComponent;
+} // namespace Aello::ECS
+
 namespace Aello {
+
+using SpriteComponent = ECS::SpriteComponent;
+using MeshComponent = ECS::MeshComponent;
 
 class ICamera;
 class OrbitCameraController;
 class IRenderTarget;
 class IPipeline;
-struct SpriteComponent;
-struct MeshComponent;
 
 } // namespace Aello
 
@@ -92,6 +98,7 @@ namespace Aello::Edit {
 ///          would corrupt that recording. Field edits (Transform/light values)
 ///          need no such deferral: they're plain component data read fresh every
 ///          frame, not referenced by an in-flight command buffer.
+/// @ingroup cpp_api
 class SceneViewportLayer : public ILayer {
 public:
     /// @brief Stopped = editing; Playing = physics stepping; Paused = physics

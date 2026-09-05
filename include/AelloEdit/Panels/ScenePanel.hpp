@@ -26,6 +26,7 @@ class SceneViewportLayer;
 /// @brief Flat list of the SceneViewportLayer's live entities (no parent/child
 ///        relationship exists in Aello::Registry today, so this is a flat list,
 ///        not a nested tree
+/// @ingroup cpp_api
 class ScenePanel {
 private:
     SceneViewportLayer* mScene = nullptr; ///< Non-owning

@@ -68,6 +68,7 @@ namespace Aello::Edit {
 ///       by whichever selection callback fires most recently. Shader and
 ///       script editing instead live in CodeEditorPanel, a real code editor
 ///       docked as a tab beside the Viewport.
+/// @ingroup cpp_api
 enum class LeftPanelMode { Entity, Material };
 
 class ChromeLayer : public ILayer {

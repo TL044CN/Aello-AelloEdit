@@ -37,6 +37,7 @@ class SceneViewportLayer;
 /// @brief Hosts SceneViewportLayer's offscreen render target as an ImGui::Image,
 ///        the same ImGui_ImplVulkan_AddTexture + cached VkDescriptorSet pattern
 ///        Aello_GUI::PreviewWindow already uses for AssetPreviewLayer
+/// @ingroup cpp_api
 class ViewportPanel {
 private:
     SceneViewportLayer* mScene = nullptr;          ///< Non-owning - set via setScene()

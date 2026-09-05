@@ -22,9 +22,13 @@
 #include <memory>
 #include <optional>
 
+namespace Aello::ECS {
+class Registry;
+} // namespace Aello::ECS
+
 namespace Aello {
 
-class Registry;
+using Registry = ECS::Registry;
 
 } // namespace Aello
 
@@ -37,6 +41,7 @@ namespace Aello::Edit {
 /// @details Reuses AelloEdit's gizmo_vert/gizmo_frag shaders (per-vertex
 ///          position + colour, flat unlit) and shares the LineList gizmo
 ///          pipeline with RLightGizmos.
+/// @ingroup cpp_api
 class RColliderGizmos : public Aello::IRenderable {
 private:
     Aello::ResolvedPipelineDesc mPipelineDesc;

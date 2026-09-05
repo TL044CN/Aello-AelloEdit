@@ -51,6 +51,7 @@ namespace Aello::Edit {
 ///          grid-overlay editor needs real canvas space
 ///          those narrow columns don't have, the same reasoning
 ///          NativeFileDialog's own directory browser already follows.
+/// @ingroup cpp_api
 class AtlasEditorPanel {
 private:
     ResourceManager* mResourceManager = nullptr; ///< Non-owning - set via setup()

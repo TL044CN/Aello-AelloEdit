@@ -20,6 +20,7 @@ namespace Aello::Edit {
 /// @details Persisted as a small `key=value` file (see load()/save()) next to
 ///          wherever ImGui drops its own `imgui.ini`. A global editor
 ///          preference, not project data.
+/// @ingroup cpp_api
 struct EditorSettings {
     /// @brief The most recentProjects a "File > Open Recent" submenu keeps
     static constexpr std::size_t ceMaxRecentProjects = 10;

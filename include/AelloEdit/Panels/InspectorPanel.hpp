@@ -17,6 +17,7 @@ class SceneViewportLayer;
 
 /// @brief The InspectorPanel is a reflection-driven property editor for the currently-selected
 ///        entity in the scene, embedded in ChromeLayer's unified left-side property panel.
+/// @ingroup cpp_api
 class InspectorPanel {
 private:
     SceneViewportLayer* mScene = nullptr;

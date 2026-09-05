@@ -34,6 +34,7 @@ namespace Aello::Edit {
 
 /// @brief Outcome of a script project build
 /// @note See CodeEditorPanel::setOnScriptBuildRequested().
+/// @ingroup cpp_api
 struct CodeBuildResult {
     bool ok = false;
     std::string log;
@@ -46,6 +47,7 @@ struct CodeBuildResult {
 ///        setOnScriptBuildRequested(). Syntax highlighting is HLSL for shaders
 ///        and a hand-written C# definition for scripts (ImGuiColorTextEdit
 ///        ships no C# one).
+/// @ingroup cpp_api
 class CodeEditorPanel {
 private:
     /// @brief What a document is; drives its language definition and its build action

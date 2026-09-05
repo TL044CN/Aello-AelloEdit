@@ -42,6 +42,7 @@ class AssetPreviewLayer;
 namespace Aello::Edit {
 
 /// @brief Hand-written field editor for the currently selected IMaterialAsset
+/// @ingroup cpp_api
 class MaterialEditorPanel {
 private:
     ResourceManager* mResourceManager = nullptr;            ///< Non-owning - set via setup()

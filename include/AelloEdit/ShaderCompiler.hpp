@@ -16,6 +16,7 @@
 namespace Aello::Edit::ShaderCompiler {
 
 /// @brief One compile attempt's outcome
+/// @ingroup cpp_api
 struct Result {
     bool success = false;
     std::string log; ///< Compiler stdout+stderr, or an explanatory message if

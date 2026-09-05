@@ -37,6 +37,7 @@ class IRenderer;
 namespace Aello::Edit {
 
 /// @brief Lets AelloEdit open an arbitrary project directory and see what's in it
+/// @ingroup cpp_api
 class ResourceBrowserPanel {
 private:
     static constexpr float ceIconSize = 44.0f;

@@ -23,6 +23,7 @@ namespace Aello::Edit {
 /// @brief A flat XZ-plane quad, shaded by grid_vert/grid_frag.hlsl (see
 ///        AelloEdit/shaders/) to draw thin, ~90%-transparent gridlines every
 ///        1 world unit
+/// @ingroup cpp_api
 class RGrid : public IRenderable {
 private:
     std::unique_ptr<Aello::VertexBuffer> mVertexBuffer;

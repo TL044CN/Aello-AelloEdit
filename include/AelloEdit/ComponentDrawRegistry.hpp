@@ -27,6 +27,7 @@ class SceneViewportLayer;
 /// @details Kept separate from Aello::ComponentRegistry so AelloEngine never
 ///          depends on ImGui. Keyed by std::type_index. A component with no
 ///          entry here is drawn generically from ComponentRegistryEntry::fields.
+/// @ingroup cpp_api
 struct ComponentDrawEntry {
     std::type_index type;
     /// @brief Draws the component's fields; returns true if one changed this

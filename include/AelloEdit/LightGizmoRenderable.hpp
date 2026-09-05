@@ -21,9 +21,13 @@
 #include <memory>
 #include <optional>
 
+namespace Aello::ECS {
+class Registry;
+} // namespace Aello::ECS
+
 namespace Aello {
 
-class Registry;
+using Registry = ECS::Registry;
 
 } // namespace Aello
 
@@ -36,6 +40,7 @@ namespace Aello::Edit {
 /// @details Reuses AelloEdit's gizmo_vert/gizmo_frag shaders (per-vertex position
 ///          + colour, flat unlit). The selected light draws at full colour; the
 ///          rest are dimmed.
+/// @ingroup cpp_api
 class RLightGizmos : public Aello::IRenderable {
 private:
     Aello::ResolvedPipelineDesc mPipelineDesc;

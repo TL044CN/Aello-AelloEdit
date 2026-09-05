@@ -22,9 +22,13 @@
 #include <memory>
 #include <optional>
 
+namespace Aello::ECS {
+class Registry;
+} // namespace Aello::ECS
+
 namespace Aello {
 
-class Registry;
+using Registry = ECS::Registry;
 
 } // namespace Aello
 
@@ -38,6 +42,7 @@ namespace Aello::Edit {
 ///          view box / camera body, dimmed unless selected) sharing the light-
 ///          gizmo pipeline, and a TriangleList translucent fill of the selected
 ///          camera's volume on a separate alpha-blend pipeline.
+/// @ingroup cpp_api
 class RCameraGizmos : public Aello::IRenderable {
 private:
     Aello::ResolvedPipelineDesc mLinePipelineDesc;

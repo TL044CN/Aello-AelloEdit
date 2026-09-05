@@ -18,6 +18,7 @@
 namespace Aello::Edit {
 
 /// @brief A project's `<name>.aello.xml` content
+/// @ingroup cpp_api
 struct ProjectMetadata {
     std::string name;
     std::string createdUtc;    ///< ISO-8601, e.g. "2026-09-04T21:40:00Z"

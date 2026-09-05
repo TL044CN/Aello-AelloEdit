@@ -16,6 +16,7 @@
 namespace Aello::Edit::ShaderPickerModal {
 
 /// @brief Which shader slot this picker is filling
+/// @ingroup cpp_api
 enum class Stage { Vertex, Fragment };
 
 /// @brief Called with the chosen (or newly-created) shader's compiled .spv

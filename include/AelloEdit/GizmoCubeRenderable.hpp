@@ -34,6 +34,7 @@ namespace Aello::Edit {
 ///        which is what makes it *appear* to counter-rotate with the camera
 ///        as it orbits: correctly showing "which way is which" without any
 ///        rotation logic of its own - see updatePlacement()'s own doc comment
+/// @ingroup cpp_api
 class RGizmoCube : public IRenderable {
 private:
     std::unique_ptr<Aello::VertexBuffer> mVertexBuffer;

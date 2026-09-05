@@ -22,6 +22,7 @@ namespace Aello::Edit::ProjectLayout {
 /// @brief One conventional project subdirectory and the friendly asset-id
 ///        namespace files under it are registered as (see
 ///        ResourceManager::registerAssetDirectory)
+/// @ingroup cpp_api
 struct AssetDir {
     std::string_view subdir;
     std::string_view idPrefix;

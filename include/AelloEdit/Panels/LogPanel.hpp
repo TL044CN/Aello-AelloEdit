@@ -18,6 +18,7 @@ namespace Aello::Edit {
 ///        engine-wide) in a scrollable, color-coded, level-filterable window
 /// @details Lets the user read the engine log without a terminal attached;
 ///          see ChromeLayer's Edit > Open Log menu item.
+/// @ingroup cpp_api
 class LogPanel {
 private:
     bool mAutoScroll = true;

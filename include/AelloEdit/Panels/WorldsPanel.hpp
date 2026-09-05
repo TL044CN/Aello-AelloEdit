@@ -25,6 +25,7 @@ namespace Aello::Edit {
 
 /// @brief Browses this project's *.world.xml files, split out from ResourceBrowserPanel
 ///        into its own dockable window
+/// @ingroup cpp_api
 class WorldsPanel {
 private:
     struct Row {
