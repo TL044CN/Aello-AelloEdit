@@ -22,15 +22,15 @@ class ResourceManager;
 
 namespace Aello::Edit {
 
-/// @brief Generate `<projectDir>/shaders/<name>_{vert,frag}.hlsl` from the
-///        starter templates, compile them, write `<projectDir>/materials/<name>.xml`
-///        referencing the produced .spv, and load it into `resourceManager`
-/// @details The shared implementation behind ResourceBrowserPanel's "New
-///          Material" modal and SceneViewportLayer::addPrimitive(). A shader
-///          that fails to compile is logged, not fatal - the material still
-///          gets written and is editable afterwards.
-/// @return The written material XML path
-/// @throws Exceptions::AssetException if the material file itself can't be written
+/// @brief Create a new starter material in the project.
+/// @details Generates shader pair, compiles to SPIR-V, writes material XML,
+///          and loads it into the resource manager. Shader compile failures
+///          log but do not prevent material creation.
+/// @param projectDir Project root directory
+/// @param name Material name
+/// @param resourceManager Loads the new material
+/// @return Path to the written material XML file
+/// @throws Exceptions::AssetException if the material file write fails
 std::filesystem::path createStarterMaterial(const std::filesystem::path& projectDir, const std::string& name,
                                             ResourceManager& resourceManager);
 

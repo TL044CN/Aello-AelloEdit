@@ -155,8 +155,6 @@ void draw() {
     if (ImGui::Button("Use")) {
         std::string value = gPicker.manualEntry.data();
         if (not value.empty()) {
-            // Strip any "$"/"%" the user typed - the material writer re-adds it
-            // from the isId bit; MaterialData stores the bare value.
             Aello::AssetId ref = Aello::AssetId::fromString(value);
             finish(ref.isId() ? ref.getId() : ref.getPath().generic_string(), ref.isId());
             return;

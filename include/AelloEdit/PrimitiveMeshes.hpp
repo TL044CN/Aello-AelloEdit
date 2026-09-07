@@ -15,23 +15,16 @@
 
 namespace Aello::Edit {
 
-/// @brief The primitive shapes "Add Primitive" can spawn
-/// @ingroup cpp_api
+/// @brief Primitive shape kinds.
 enum class PrimitiveKind { Plane, Cube, Sphere };
 
-/// @brief Which world plane a spawned Plane primitive lies in (its normal axis).
-///        XZ is the usual horizontal floor.
-/// @ingroup cpp_api
+/// @brief Plane orientation: which world axis is the normal.
 enum class PlaneAxis { XZ, XY, YZ };
 
-/// @brief Write a Wavefront OBJ for `kind` to `path` (a 1x1 XZ plane, a unit
-///        cube, or a radius-0.5 UV sphere - all centred on the origin). The file
-///        loads through the ordinary ResourceManager OBJ path, so it shows in
-///        the Resources browser and hot-reloads like any imported mesh.
-/// @throws std::ios_base::failure equivalents via the stream if the write fails
+/// @brief Write a primitive shape OBJ file.
 void writePrimitiveObj(const std::filesystem::path& path, PrimitiveKind kind);
 
-/// @brief The lowercase file stem / catalog-id suffix for `kind` ("plane" etc.)
+/// @brief Get the file stem for a primitive kind (e.g. "plane").
 const char* primitiveStem(PrimitiveKind kind);
 
 } // namespace Aello::Edit

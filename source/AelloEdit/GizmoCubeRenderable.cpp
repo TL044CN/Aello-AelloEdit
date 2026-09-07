@@ -26,19 +26,19 @@ namespace {
 /// @brief One cube face's four corners (CCW when viewed from outside, along
 ///        -normal) plus its own flat color
 struct Face {
-    glm::vec3 right;        ///< The face's right direction (CCW from normal)
-    glm::vec3 up;           ///< The face's up direction (CCW from normal)
-    glm::vec3 normal;       ///< The face's outward normal direction
-    glm::vec3 color;        ///< The face's flat color (RGB, 0.0-1.0)
+    glm::vec3 right;  ///< The face's right direction (CCW from normal)
+    glm::vec3 up;     ///< The face's up direction (CCW from normal)
+    glm::vec3 normal; ///< The face's outward normal direction
+    glm::vec3 color;  ///< The face's flat color (RGB, 0.0-1.0)
 };
 
 const Face cFaces[6] = {
-    {{0.0f, 0.0f, -1.0f}, {0.0f, 1.0f, 0.0f}, {1.0f, 0.0f, 0.0f}, {0.9f, 0.15f, 0.15f}},  // +X red
-    {{0.0f, 0.0f, 1.0f}, {0.0f, 1.0f, 0.0f}, {-1.0f, 0.0f, 0.0f}, {0.45f, 0.05f, 0.05f}}, // -X dark red
-    {{-1.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 1.0f}, {0.0f, 1.0f, 0.0f}, {0.2f, 0.8f, 0.2f}},    // +Y green
-    {{1.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 1.0f}, {0.0f, -1.0f, 0.0f}, {0.1f, 0.4f, 0.1f}},    // -Y dark green
-    {{1.0f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f}, {0.0f, 0.0f, 1.0f}, {0.2f, 0.4f, 0.9f}},     // +Z blue
-    {{-1.0f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f}, {0.0f, 0.0f, -1.0f}, {0.1f, 0.2f, 0.45f}},  // -Z dark blue
+    {{0.0f, 0.0f, -1.0f}, {0.0f, 1.0f, 0.0f}, {1.0f, 0.0f, 0.0f}, {0.9f, 0.15f, 0.15f}},
+    {{0.0f, 0.0f, 1.0f}, {0.0f, 1.0f, 0.0f}, {-1.0f, 0.0f, 0.0f}, {0.45f, 0.05f, 0.05f}},
+    {{-1.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 1.0f}, {0.0f, 1.0f, 0.0f}, {0.2f, 0.8f, 0.2f}},
+    {{1.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 1.0f}, {0.0f, -1.0f, 0.0f}, {0.1f, 0.4f, 0.1f}},
+    {{1.0f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f}, {0.0f, 0.0f, 1.0f}, {0.2f, 0.4f, 0.9f}},
+    {{-1.0f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f}, {0.0f, 0.0f, -1.0f}, {0.1f, 0.2f, 0.45f}},
 };
 
 } // namespace
@@ -49,6 +49,7 @@ void RGizmoCube::onInit(IRenderer& renderer) {
         throw Exceptions::RendererException("RGizmoCube: pipeline not found " +
                                             std::to_string(mPipelineDesc.get().hash()));
     }
+    mPipeline = pipeline.get();
 
     mVertexBuffer = pipeline->createVertexBuffer(36, BufferUsage::Static);
     if (not mVertexBuffer) {
@@ -73,9 +74,13 @@ void RGizmoCube::onInit(IRenderer& renderer) {
     pipeline->uploadVertexBuffer(mVertexBuffer);
 }
 
-void RGizmoCube::onRender(IPipeline& pipeline) {
-    pipeline.pushObjectConstants(mWorldMatrix);
-    pipeline.draw(mVertexBuffer);
+void RGizmoCube::collectDrawCommands(std::vector<DrawCommand>& out) const {
+    if (not mVertexBuffer) return;
+    DrawCommand command;
+    command.pipeline = mPipeline;
+    command.vertexBuffer = mVertexBuffer.get();
+    command.worldMatrix = mWorldMatrix;
+    out.push_back(std::move(command));
 }
 
 void RGizmoCube::onDestroy(IRenderer& renderer) {

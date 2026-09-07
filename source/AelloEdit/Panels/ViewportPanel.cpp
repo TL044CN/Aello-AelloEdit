@@ -63,7 +63,7 @@ namespace Aello::Edit {
 void ViewportPanel::drawGizmoLabels(const ImVec2& imagePos, const ImVec2& imageSize) {
     if (not mScene || not mImGuiLayer) return;
     const std::vector<ImFont*>& fonts = mImGuiLayer->getExtraFonts();
-    if (fonts.empty() || not fonts[0]) return; // not loaded (yet, or failed) - see setImGuiLayer()'s own doc comment
+    if (fonts.empty() || not fonts[0]) return;
     ImFont* labelFont = fonts[0];
 
     auto placement = mScene->getGizmoPlacement();
@@ -78,13 +78,13 @@ void ViewportPanel::drawGizmoLabels(const ImVec2& imagePos, const ImVec2& imageS
     ImDrawList* drawList = ImGui::GetWindowDrawList();
     ImGui::PushFont(labelFont);
     for (const GizmoAxisLabel& axis : cGizmoAxisLabels) {
-        if (glm::dot(axis.normal, forward) >= 0.0f) continue; // faces away from the camera - not visible
+        if (glm::dot(axis.normal, forward) >= 0.0f) continue;
 
         glm::vec4 clip = viewProj * glm::vec4(gizmoPosition + axis.normal * half, 1.0f);
-        if (clip.w <= 0.0f) continue; // behind the camera
+        if (clip.w <= 0.0f) continue;
         float ndcX = clip.x / clip.w;
         float ndcY = clip.y / clip.w;
-        if (ndcX < -1.0f || ndcX > 1.0f || ndcY < -1.0f || ndcY > 1.0f) continue; // outside the frustum
+        if (ndcX < -1.0f || ndcX > 1.0f || ndcY < -1.0f || ndcY > 1.0f) continue;
 
         ImVec2 screenPos(imagePos.x + (ndcX * 0.5f + 0.5f) * imageSize.x,
                          imagePos.y + (ndcY * 0.5f + 0.5f) * imageSize.y);
@@ -111,7 +111,7 @@ void ViewportPanel::drawHoverHighlight(const ImVec2& imagePos, const ImVec2& ima
     auto [ndcX, ndcY] = screenToNdc(mouse, imagePos, imageSize);
     auto hit = mScene->pickEntityAtNdc(ndcX, ndcY);
     if (not hit) return;
-    if (mScene->getSelectedEntity() == hit->entity) return; // already shown as the selection
+    if (mScene->getSelectedEntity() == hit->entity) return;
 
     glm::mat4 viewProj = camera->getProjectionMatrix() * camera->getViewMatrix();
     glm::vec4 centreClip = viewProj * glm::vec4(hit->center, 1.0f);
@@ -275,8 +275,6 @@ void ViewportPanel::draw() {
     ImGui::SetCursorScreenPos(imagePos);
     ImGui::Image(reinterpret_cast<ImTextureID>(mTextureId), imageSize);
 
-    // In Play/Pause the viewport is just the running scene: no gizmo labels,
-    // manipulators, hover highlight, click-to-pick or Reset View.
     if (not mScene->showEditorAids()) {
         ImGui::End();
         return;

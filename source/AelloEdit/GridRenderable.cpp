@@ -21,6 +21,7 @@ void RGrid::onInit(IRenderer& renderer) {
     if (not pipeline) {
         throw Exceptions::RendererException("RGrid: pipeline not found " + std::to_string(mPipelineDesc.get().hash()));
     }
+    mPipeline = pipeline.get();
 
     mVertexBuffer = pipeline->createVertexBuffer(6, BufferUsage::Static);
     if (not mVertexBuffer) {
@@ -41,9 +42,13 @@ void RGrid::onInit(IRenderer& renderer) {
     pipeline->uploadVertexBuffer(mVertexBuffer);
 }
 
-void RGrid::onRender(IPipeline& pipeline) {
-    pipeline.pushObjectConstants(mWorldMatrix);
-    pipeline.draw(mVertexBuffer);
+void RGrid::collectDrawCommands(std::vector<DrawCommand>& out) const {
+    if (not mVertexBuffer) return;
+    DrawCommand command;
+    command.pipeline = mPipeline;
+    command.vertexBuffer = mVertexBuffer.get();
+    command.worldMatrix = mWorldMatrix;
+    out.push_back(std::move(command));
 }
 
 void RGrid::onDestroy(IRenderer& renderer) {

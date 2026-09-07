@@ -34,35 +34,27 @@ using Registry = ECS::Registry;
 
 namespace Aello::Edit {
 
-/// @brief One LineList vertex buffer holding the collider wireframe for the
-///        currently selected entity, rebuilt (see rebuild()) when the selection
-///        or that entity's collider/Transform changes. Rendered directly in
-///        SceneViewportLayer::onShadowPass(), never an ECS entity, never saved.
-/// @details Reuses AelloEdit's gizmo_vert/gizmo_frag shaders (per-vertex
-///          position + colour, flat unlit) and shares the LineList gizmo
-///          pipeline with RLightGizmos.
-/// @ingroup cpp_api
+/// @brief Wireframe gizmo for the selected entity's physics collider.
 class RColliderGizmos : public Aello::IRenderable {
 private:
     Aello::ResolvedPipelineDesc mPipelineDesc;
+    Aello::IPipeline* mPipeline = nullptr;
     std::unique_ptr<Aello::VertexBuffer> mVertexBuffer;
     uint32_t mVertexCount = 0;
 
 public:
-    /// @param pipelineDesc The LineList gizmo pipeline this renders against
+    /// @param pipelineDesc LineList gizmo pipeline
     explicit RColliderGizmos(const Aello::ResolvedPipelineDesc& pipelineDesc) : mPipelineDesc(pipelineDesc) {}
 
     void onInit(Aello::IRenderer& renderer) override;
-    void onRender(Aello::IPipeline& pipeline) override;
+    void collectDrawCommands(std::vector<Aello::DrawCommand>& out) const override;
     void onDestroy(Aello::IRenderer& renderer) override;
 
-    /// @brief Regenerate the wireframe from the selected entity's collider
-    /// @param renderer Used to (re)allocate the vertex buffer
-    /// @param registry The scene registry to read the collider/Transform from
-    /// @param selected The selected entity, or std::nullopt for none (empty
-    ///                 buffer - nothing is drawn unless an entity is selected)
-    /// @param isVisible Nothing is drawn if the selected entity fails this;
-    ///                  lets the caller honor its own editor/Play visibility toggle
+    /// @brief Regenerate the wireframe from the selected entity's collider.
+    /// @param renderer Used to allocate the vertex buffer
+    /// @param registry Scene registry with collider components
+    /// @param selected Selected entity, or nullptr for none
+    /// @param isVisible Visibility predicate per entity
     void rebuild(Aello::IRenderer& renderer, Aello::Registry& registry, std::optional<Aello::Entity> selected,
                  const std::function<bool(Aello::Entity)>& isVisible);
 };

@@ -14,11 +14,7 @@
 
 namespace Aello::Edit::ShaderTemplates {
 
-/// @brief A verbatim copy of the engine's standard PBR vertex shader
-///        (AelloEngine/shaders/Engine/Pbr_vert.hlsl), embedded so a brand-new
-///        AelloEdit project (with no shader sources of its own yet) can still
-///        generate a material that compiles and renders. Mesh vertex layout
-///        (position/normal/uv/tangent/arrayLayer) plus a per-vertex COLOR tint.
+/// @brief Standard PBR vertex shader embedded as a template.
 inline constexpr std::string_view ceStarterVertexShader = R"HLSL(struct VSInput
 {
     [[vk::location(0)]] float3 position : POSITION;
@@ -64,10 +60,7 @@ VSOutput main(VSInput input)
 }
 )HLSL";
 
-/// @brief A verbatim copy of the engine's standard PBR fragment shader
-///        (AelloEngine/shaders/Engine/Pbr_frag.hlsl) - metallic/roughness
-///        Cook-Torrance, tangent-space normal mapping, set=1 bindings
-///        AlbedoMap/NormalMap/RoughnessMap/MetallicMap/AOMap/EmissiveMap.
+/// @brief Standard PBR fragment shader embedded as a template.
 inline constexpr std::string_view ceStarterFragmentShader = R"HLSL(struct PSInput
 {
     float4 position : SV_POSITION;

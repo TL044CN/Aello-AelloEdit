@@ -19,36 +19,17 @@ namespace Aello::Edit::ShaderPickerModal {
 /// @ingroup cpp_api
 enum class Stage { Vertex, Fragment };
 
-/// @brief Called with the chosen (or newly-created) shader's compiled .spv
-///        path - not fired at all if the user cancels
+/// Called with the chosen shader's compiled .spv path (not fired on cancel).
 using Callback = std::function<void(std::filesystem::path)>;
 
-/// @brief Queue opening the picker
-/// @details Lists every shader source file found directly under
-///          `projectShadersDir` (any stage - a vertex shader picker isn't
-///          barred from picking a source someone happens to have named like a
-///          fragment shader; the stage guess only decides what a brand-new
-///          shader's template looks like) as a plain Selectable row, plus a
-///          "+ New Shader" button that prompts for a name (via
-///          FileDialog::requestPromptText) and writes the matching
-///          ShaderTemplates starter source. Either way, the chosen/created
-///          source is compiled via ShaderCompiler::compile() before the
-///          callback fires, so the returned path is always a real, just-built
-///          .spv - this is also what makes clicking an existing-but-uncompiled
-///          shader "just work" (see Aello_Edit's own doc notes on the material
-///          editor's "create the shader if it doesn't exist yet" requirement).
-///          Only one picker (and at most one FileDialog, which this reuses for
-///          the name prompt) can be pending at a time.
-/// @param projectShadersDir The open project's shaders/ directory
-/// @param stage Which slot this is filling - see Stage's own doc comment
-/// @param callback Fired once, only on a successful pick/create (never on cancel)
+/// @brief Queue opening the picker.
+/// @note The chosen or newly-created source is compiled before firing the callback.
+/// @param projectShadersDir The open project's shaders/ directory.
+/// @param stage Which shader slot to fill.
+/// @param callback Fired on successful pick or create (never on cancel).
 void request(const std::filesystem::path& projectShadersDir, Stage stage, Callback callback);
 
-/// @brief Draw the pending picker, if any, and fire its callback once the user
-///        picks or creates a shader
-/// @details Call once per frame from an ImGui-drawing layer's onRender(),
-///          after FileDialog::draw() (the "+ New Shader" name prompt nests a
-///          FileDialog request, which must resolve on the same frame ordering).
+/// @brief Draw the pending picker and fire its callback when complete.
 void draw();
 
 } // namespace Aello::Edit::ShaderPickerModal

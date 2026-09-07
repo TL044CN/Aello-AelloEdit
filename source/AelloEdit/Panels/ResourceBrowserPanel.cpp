@@ -301,8 +301,6 @@ bool ResourceBrowserPanel::isEditorDefault(const std::filesystem::path& file) co
         if (relative == knownDefault) return true;
     }
 
-    // A shader still byte-identical to the scaffold template is an unedited
-    // "New Material" boilerplate copy (or a primitive_lit shader).
     if (relative.starts_with("shaders/")) {
         std::ifstream in(file, std::ios::binary);
         std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
@@ -413,9 +411,6 @@ void ResourceBrowserPanel::drawImportModelButton() {
             std::optional<std::filesystem::path> mtllib = sourceMesh->getMaterialLibraryPath();
             const bool haveMtl = mtllib && mtllib->extension() == ".mtl" && std::filesystem::exists(*mtllib);
 
-            // One standalone <Material> XML per usemtl group: prefer the group's
-            // own .mtl block, copying its file-backed textures into textures/;
-            // fall back to a starter material when there is no usable .mtl.
             auto writeMaterial = [&](const std::string& materialStem, std::optional<std::string> mtlBlockName) {
                 const std::filesystem::path xmlPath = materialsDir / (materialStem + ".xml");
                 if (haveMtl) {

@@ -20,25 +20,22 @@
 
 namespace Aello::Edit {
 
-/// @brief A flat XZ-plane quad, shaded by grid_vert/grid_frag.hlsl (see
-///        AelloEdit/shaders/) to draw thin, ~90%-transparent gridlines every
-///        1 world unit
-/// @ingroup cpp_api
+/// @brief Flat reference grid plane for the viewport.
 class RGrid : public IRenderable {
 private:
     std::unique_ptr<Aello::VertexBuffer> mVertexBuffer;
+    Aello::IPipeline* mPipeline = nullptr;
     Aello::ResolvedPipelineDesc mPipelineDesc;
     float mSize;
     glm::mat4 mWorldMatrix{1.0f};
 
 public:
-    /// @param pipelineDesc The grid's own pipeline (built for the same
-    ///                     offscreen target the viewport itself renders into)
-    /// @param size World-space edge length of the (square) grid plane
+    /// @param pipelineDesc Grid pipeline for the same target as the viewport
+    /// @param size World-space edge length of the grid
     RGrid(const Aello::ResolvedPipelineDesc& pipelineDesc, float size) : mPipelineDesc(pipelineDesc), mSize(size) {}
 
     void onInit(Aello::IRenderer& renderer) override;
-    void onRender(Aello::IPipeline& pipeline) override;
+    void collectDrawCommands(std::vector<Aello::DrawCommand>& out) const override;
     void onDestroy(Aello::IRenderer& renderer) override;
 };
 

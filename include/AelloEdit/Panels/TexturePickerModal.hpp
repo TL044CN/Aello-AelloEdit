@@ -1,8 +1,7 @@
 /**
  * @file TexturePickerModal.hpp
  * @author Shodan
- * @brief A modal picking a texture/atlas (or typing a raw path) for a material's
- *        texture binding
+ * @brief Modal to pick textures, atlases, or type paths.
  * @version 0.1
  * @date 2026-08-30
  *
@@ -21,18 +20,15 @@ class ResourceManager;
 
 namespace Aello::Edit::TexturePickerModal {
 
-/// @brief Called with the chosen value and whether it's an asset id (true) or a
-///        filesystem path (false). An empty value = "clear / flat colour".
+/// Called with the chosen value and whether it is an asset ID or filesystem path.
 using Callback = std::function<void(std::string value, bool isId)>;
 
-/// @brief Queue opening the picker
-/// @details Only one picker can be pending at a time.
-/// @param resourceManager Its catalog (listCatalog()) supplies the atlas-tile
-///                        and other asset ids the picker offers
-/// @param projectDir The open project's root directory (textures/ and atlases/
-///                   are searched under it for file picks)
-/// @param currentValue The binding's current value, pre-filled into manual entry
-/// @param callback Fired once, on a pick/confirm/clear (never on cancel)
+/// @brief Queue opening the picker.
+/// @note Only one picker can be pending at a time.
+/// @param resourceManager Supplies available asset IDs via its catalog.
+/// @param projectDir The project's root directory.
+/// @param currentValue The binding's current value, pre-filled in manual entry.
+/// @param callback Fired on pick, confirm, or clear (never on cancel).
 void request(Aello::ResourceManager& resourceManager, const std::filesystem::path& projectDir,
              const std::string& currentValue, Callback callback);
 

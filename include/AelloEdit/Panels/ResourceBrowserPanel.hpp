@@ -36,7 +36,7 @@ class IRenderer;
 
 namespace Aello::Edit {
 
-/// @brief Lets AelloEdit open an arbitrary project directory and see what's in it
+/// @brief Project resource browser.
 /// @ingroup cpp_api
 class ResourceBrowserPanel {
 private:
@@ -59,7 +59,7 @@ private:
     std::filesystem::path mProjectDir;
 
     Aello::GUI::DebugPreviewAtlasHandle mAtlasHandle;
-    VkDescriptorSet mAtlasTextureId = VK_NULL_HANDLE; ///< Registered/re-registered lazily, see draw()
+    VkDescriptorSet mAtlasTextureId = VK_NULL_HANDLE; ///< Thumbnail atlas texture handle.
 
     std::vector<Row> mMaterialRows;
     std::vector<Row> mTextureRows; ///< Plain image textures only (atlases -> mAtlasRows)
@@ -71,127 +71,93 @@ private:
     std::vector<Row> mShaderRows;
     std::vector<Row> mScriptRows; ///< scripts/*.cs + *.csproj (skipping bin/ and obj/)
 
-    bool mShowDefaults = false; ///< Include the editor's own generated default assets; see setShowDefaults()
+    bool mShowDefaults = false; ///< Include generated default assets.
 
     std::array<char, 256> mNewMaterialNameInput{};
     bool mNewMaterialModalRequested = false;
 
-    /// @brief Fired when a loaded Material row is clicked - see setOnMaterialSelected()
+    /// Fired when a Material row is clicked.
     std::function<void(std::shared_ptr<IMaterialAsset>)> mOnMaterialSelected;
 
-    /// @brief Fired when a Shader row is clicked - see setOnShaderSelected()
+    /// Fired when a Shader row is clicked.
     std::function<void(std::filesystem::path)> mOnShaderSelected;
 
-    /// @brief Fired when a Script row is clicked
-    /// @note See setOnScriptSelected().
+    /// Fired when a Script row is clicked.
     std::function<void(std::filesystem::path)> mOnScriptSelected;
 
-    /// @brief Fired when "+ New Script" is confirmed
-    /// @note See setOnNewScriptRequested(). The "+ New Script" button only
-    ///       shows when this is set.
+    /// Fired when "+ New Script" is confirmed.
     std::function<void(std::string)> mOnNewScriptRequested;
 
-    /// @brief Fired when an Entity row's "Place in Scene" context menu item is
-    ///        clicked - see setOnPlaceEntityRequested()
+    /// Fired when an Entity row's "Place in Scene" is clicked.
     std::function<void(std::filesystem::path)> mOnPlaceEntityRequested;
 
-    /// @brief Fired when "+ New Atlas" (after picking+importing a texture) or
-    ///        a Texture row's "New Atlas from this Texture" context menu item
-    ///        is clicked - see setOnNewAtlasRequested()
+    /// Fired when "+ New Atlas" or "New Atlas from this Texture" is clicked.
     std::function<void(std::filesystem::path)> mOnNewAtlasRequested;
 
-    /// @brief Fired when an Atlas row's "Edit" is clicked - see
-    ///        setOnEditAtlasRequested()
+    /// Fired when an Atlas row's "Edit" is clicked.
     std::function<void(std::filesystem::path)> mOnEditAtlasRequested;
 
-    /// @brief Fired after "+ Import Model" finishes, with the new `.mesh.xml`'s
-    ///        `$`-id (see setOnModelImported())
+    /// Fired after "+ Import Model" finishes.
     std::function<void(std::string)> mOnModelImported;
 
-    /// @brief Draw the "+ New Atlas" button - imports a texture (same
-    ///        picker+copy-into-project flow as drawImportButton()) then fires
-    ///        mOnNewAtlasRequested with the imported copy's own path
+    /// @brief Draw the "+ New Atlas" button.
     void drawNewAtlasButton();
 
-    /// @brief Draw the "New Material" button + its name-entry popup, and create the
-    ///        file/load it on confirm
+    /// @brief Draw the "New Material" button and name-entry modal.
     void drawNewMaterialModal();
 
-    /// @brief Draw the "+ Import .mtl" button - picks a Wavefront .mtl, converts
-    ///        its first material into an Aello <Material> XML in this project's
-    ///        materials/ dir (copying any referenced textures into textures/),
-    ///        and loads it
+    /// @brief Draw the "+ Import .mtl" button.
     void drawImportMtlButton();
 
-    /// @brief Draw the "+ Import Model" button: picks a Wavefront `.obj`, copies
-    ///        it into models/, writes one standalone `<Material>` XML per `usemtl`
-    ///        group (copying any referenced textures into textures/), writes a
-    ///        native `models/<stem>.mesh.xml` binding each group to its material,
-    ///        registers every `$`-id, and fires mOnModelImported
+    /// @brief Draw the "+ Import Model" button.
     void drawImportModelButton();
 
-    /// @brief Draw the "+ New Entity" button - prompts for a name (via
-    ///        FileDialog::requestPromptText) and creates a blank prefab (a
-    ///        Transform, nothing else) via IEntityAsset::writeNewFile()
+    /// @brief Draw the "+ New Entity" button.
     void drawNewEntityButton();
 
-    /// @brief Draw a "+ Add ..." button that imports an existing file from
-    ///        anywhere on disk into this project
-    /// @param label The button's own label, e.g. "+ Add Texture"
-    /// @param dialogTitle The native file picker's window title
-    /// @param filterPatterns Glob patterns (e.g. "*.png") the picker restricts to
-    /// @param subdirName Which of this project's conventional subdirectories
-    ///                    (see ChromeLayer::createProjectScaffold()) to copy into
-    /// @param load Called with the copied file's new project-relative path once
-    ///             imported, to actually load it (e.g. ResourceManager::load<T>)
+    /// @brief Draw an import button for a file type.
+    /// @param label Button label, e.g. "+ Add Texture".
+    /// @param dialogTitle File picker window title.
+    /// @param filterPatterns Glob patterns (e.g. "*.png").
+    /// @param subdirName Project subdirectory to copy into.
+    /// @param load Called with the imported file's new path.
     void drawImportButton(const char* label, const std::string& dialogTitle,
                           const std::vector<std::string>& filterPatterns, const std::string& subdirName,
                           const std::function<void(const std::filesystem::path&)>& load);
 
-    /// @brief The actual "+ Add ..." logic once a file's been picked
+    /// @brief Execute the import logic once a file is picked.
     void importFile(const std::string& dialogTitle, const std::vector<std::string>& filterPatterns,
                     const std::string& subdirName, const std::function<void(const std::filesystem::path&)>& load);
 
-    /// @brief Rebuild every row and pack a fresh shared atlas from whatever's
-    ///        currently loaded, plus a directory walk for what isn't
+    /// @brief Rebuild every row and pack a fresh thumbnail atlas.
     void rebuildRows();
 
-    /// @brief (Re-)register friendly `<kind>.<stem>` catalog ids for every
-    ///        conventional project subdir (see ProjectLayout). Idempotent - call
-    ///        after any create/import/rename/delete so new ids resolve without a
-    ///        restart.
+    /// @brief Register friendly asset IDs for project subdirectories.
     void registerAssetIds();
 
-    /// @brief A row's caption: the file's registered ResourceManager Asset ID,
-    ///        its `<prefix>.<stem>` friendly id where it has one
-    /// @param file The row's underlying file
-    /// @note The full path is shown on hover instead.
+    /// @brief Get a row's caption: its registered asset ID.
+    /// @param file The row's underlying file.
     std::string captionFor(const std::filesystem::path& file) const;
 
-    /// @brief Whether `file` is one of the editor's own generated defaults: an
-    ///        Add Primitive mesh/material, or a shader still byte-identical to
-    ///        a scaffold template
-    /// @param file The candidate asset file
-    /// @note Hidden from the browser unless mShowDefaults is set.
+    /// @brief Check if a file is an editor-generated default.
+    /// @param file The candidate file.
     bool isEditorDefault(const std::filesystem::path& file) const;
 
     void drawTab(const char* title, std::vector<Row>& rows,
                  const std::function<void(const std::filesystem::path&)>& load,
                  const std::function<void()>& extraHeader = nullptr);
-    /// @return True if this row's underlying data changed this frame (a Load
-    ///          click, or a context-menu Duplicate/Delete)
+    /// @brief Draw a single row.
+    /// @return True if the row's data changed this frame.
     bool drawRow(Row& row, int& column, int columns, const std::function<void(const std::filesystem::path&)>& load);
 
 public:
-    /// @brief Construct a ResourceBrowserPanel
-    /// @param resourceManager Scanned/loaded from, and polled for getLoaded<T>()
-    /// @param renderer Used to build the shared thumbnail atlas
-    /// @note resourceManager and renderer must outlive this panel
+    /// @param resourceManager Used to query and load assets.
+    /// @param renderer Used to build the thumbnail atlas.
+    /// @note Both must outlive this panel.
     ResourceBrowserPanel(ResourceManager& resourceManager, IRenderer& renderer);
 
-    /// @brief Open a project directory: scanDirectory()s it (path->ID registration,
-    ///        does not load anything), enables ResourceManager hot-reload, and refresh()es
-    /// @param dir The project directory to open
+    /// @brief Open a project directory.
+    /// @param dir The project directory to open.
     void openProjectDirectory(const std::filesystem::path& dir);
 
     /// @brief Get the currently open project directory, or an empty path if none
@@ -262,11 +228,7 @@ public:
         mOnModelImported = std::move(callback);
     }
 
-    /// @brief Call from ChromeLayer::onAssetReloaded() (Application dispatches
-    ///        AssetReloadedEvent to every layer that way, not via a raw ResourceManager
-    ///        event callback
-    /// @note This is a convenience method to avoid having to manually call refresh()
-    ///       after each asset reload.
+    /// @brief Refresh on asset reload.
     void onAssetReloaded() {
         refresh();
     }

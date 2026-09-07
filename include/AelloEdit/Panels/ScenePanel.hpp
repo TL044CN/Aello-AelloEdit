@@ -23,9 +23,7 @@ namespace Aello::Edit {
 
 class SceneViewportLayer;
 
-/// @brief Flat list of the SceneViewportLayer's live entities (no parent/child
-///        relationship exists in Aello::Registry today, so this is a flat list,
-///        not a nested tree
+/// @brief Flat list of the scene's live entities.
 /// @ingroup cpp_api
 class ScenePanel {
 private:
@@ -34,27 +32,22 @@ private:
     /// @brief Fired whenever an entity row is selected
     std::function<void()> mOnEntitySelected;
 
-    /// @brief Fired by the "To Prefab" button - the owner prompts for a name
-    ///        and calls SceneViewportLayer::convertToPrefab()
+    /// Fired by the "To Prefab" button.
     std::function<void(Entity)> mOnConvertToPrefab;
 
-    /// @name World-metadata edit buffers (fixed-size, the editor's convention)
-    /// @details Re-synced from the open World's WorldMetadata every frame no ImGui
-    ///          item is active - safe because every edit is written straight back
-    ///          to the model, so the two only diverge when the model changed
-    ///          underneath (a different World opened / its id was just minted)
+    /// @name World-metadata edit buffers
     ///@{
     std::array<char, 256> mWorldNameBuf{};
     std::array<char, 128> mNewConstantKeyBuf{};
     std::vector<std::pair<std::string, std::array<char, 256>>> mConstantRows;
     ///@}
 
-    /// @brief Draw the "World" section - name, gravity, and the constants map
+    /// @brief Draw the "World" section.
     void drawWorldSection();
 
 public:
-    /// @param scene The scene to list entities of
-    /// @note The scene must outlive this panel, or be re-set via another setScene() call first
+    /// @param scene The scene whose entities will be listed.
+    /// @note The scene must outlive this panel.
     void setScene(SceneViewportLayer* scene) {
         mScene = scene;
     }

@@ -30,36 +30,24 @@ namespace Aello::Edit {
 
 namespace Detail {
 
-/// @brief Decompose `value` into extrinsic-XYZ Euler degrees (apply X, then
-///        Y, then Z - i.e. the rotation matrix is Rz*Ry*Rx) - the exact
-///        inverse of eulerDegreesToQuat() below, hand-derived from Rz*Ry*Rx's
-///        closed form rather than glm::eulerAngles()/pitch()/yaw()/roll(),
-///        which use a mismatched convention against glm::quat(vec3) and
-///        silently flip the sign of the X and Z axes for compound rotations
-///        (that mismatch was the actual cause of "the first and third
-///        rotation fields spin the wrong way").
+/// @brief Convert a quaternion to extrinsic-XYZ Euler degrees.
 inline glm::vec3 quatToEulerDegrees(const glm::quat& value) {
     glm::mat3 m = glm::mat3_cast(value);
     glm::vec3 radians;
-    // m[col][row] (glm is column-major) - see this function's own doc comment
-    // for the Rz*Ry*Rx derivation these indices come from.
     float sinY = std::clamp(-m[0][2], -1.0f, 1.0f);
     radians.y = std::asin(sinY);
-    float cosY = std::cos(radians.y); // >= 0, asin's principal range is [-90,90]
+    float cosY = std::cos(radians.y);
     if (cosY > 1e-6f) {
         radians.x = std::atan2(m[1][2], m[2][2]);
         radians.z = std::atan2(m[0][1], m[0][0]);
     } else {
-        // Gimbal lock (pitch at +-90deg): X and Z become the same axis - fold
-        // everything into Z, leave X at 0, rather than an undefined atan2(0,0).
         radians.x = 0.0f;
         radians.z = std::atan2(-m[1][0], m[1][1]);
     }
     return glm::degrees(radians);
 }
 
-/// @brief The exact inverse of quatToEulerDegrees() above - see its own doc
-///        comment
+/// @brief Convert extrinsic-XYZ Euler degrees to a quaternion.
 inline glm::quat eulerDegreesToQuat(const glm::vec3& degrees) {
     glm::vec3 radians = glm::radians(degrees);
     glm::quat qx = glm::angleAxis(radians.x, glm::vec3(1.0f, 0.0f, 0.0f));
@@ -70,10 +58,7 @@ inline glm::quat eulerDegreesToQuat(const glm::vec3& degrees) {
 
 } // namespace Detail
 
-/// @brief A row of "X" "Y" "Z" labels aligned over the three sub-columns of the
-///        DragFloat3 widgets drawComponentInspector() draws for a vec3 field -
-///        call once directly above a block of vec3 fields (e.g. Transform's
-///        position/rotation/scale) so it's clear which column is which axis
+/// @brief Draw axis labels (X, Y, Z) above vec3 fields.
 inline void drawVec3AxisHeader() {
     const ImGuiStyle& style = ImGui::GetStyle();
     float fullWidth = ImGui::CalcItemWidth();
@@ -134,9 +119,8 @@ template<> inline bool drawField<std::string>(const char* name, std::string& val
     return true;
 }
 
-/// @brief Draw one ImGui widget per reflected field of `component`, in
-///        declaration order
-/// @return True if any field was edited this frame
+/// @brief Draw an ImGui widget for each component field.
+/// @return True if any field was edited this frame.
 template<Reflected T> bool drawComponentInspector(T& component) {
     bool changed = false;
     Aello::forEachField<T>([&](const auto& field) {
@@ -149,12 +133,10 @@ template<Reflected T> bool drawComponentInspector(T& component) {
     return changed;
 }
 
-/// @brief drawComponentInspector() for a component known only through its
-///        type-erased ErasedField list (see ComponentRegistryEntry::fields) -
-///        the generic path for every component AelloEdit doesn't hand-draw
-/// @param component Pointer to the live component instance
+/// @brief Draw type-erased component fields.
+/// @param component Pointer to the component instance
 /// @param fields The component's reflected fields
-/// @return True if any field was edited this frame
+/// @return True if any field was edited this frame.
 inline bool drawErasedFields(void* component, std::span<const Aello::ErasedField> fields) {
     auto* base = static_cast<std::byte*>(component);
     bool changed = false;

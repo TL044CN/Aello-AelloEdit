@@ -120,12 +120,17 @@ glm::quat transformOrientation(Aello::Registry& registry, Aello::Entity entity) 
 
 } // namespace
 
-void RLightGizmos::onInit(Aello::IRenderer& /*renderer*/) {}
+void RLightGizmos::onInit(Aello::IRenderer& renderer) {
+    mPipeline = renderer.getPipeline(mPipelineDesc).get();
+}
 
-void RLightGizmos::onRender(Aello::IPipeline& pipeline) {
+void RLightGizmos::collectDrawCommands(std::vector<DrawCommand>& out) const {
     if (mVertexCount == 0 || not mVertexBuffer) return;
-    pipeline.pushObjectConstants(glm::mat4(1.0f));
-    pipeline.draw(mVertexBuffer);
+    DrawCommand command;
+    command.pipeline = mPipeline;
+    command.vertexBuffer = mVertexBuffer.get();
+    command.worldMatrix = glm::mat4(1.0f);
+    out.push_back(std::move(command));
 }
 
 void RLightGizmos::onDestroy(Aello::IRenderer& renderer) {
@@ -143,7 +148,7 @@ void RLightGizmos::rebuild(Aello::IRenderer& renderer, Aello::Registry& registry
 
     auto tint = [&](Aello::Entity entity, const glm::vec3& lightColor) {
         bool isSelected = selected && selected->index == entity.index && selected->generation == entity.generation;
-        glm::vec3 base = glm::max(lightColor, glm::vec3(0.15f)); // never invisible-black
+        glm::vec3 base = glm::max(lightColor, glm::vec3(0.15f));
         return isSelected ? glm::min(base * 1.4f, glm::vec3(1.0f)) : base * ceUnselectedDim;
     };
 

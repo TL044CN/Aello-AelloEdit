@@ -23,8 +23,7 @@ class ResourceManager;
 
 namespace Aello::Edit {
 
-/// @brief Browses this project's *.world.xml files, split out from ResourceBrowserPanel
-///        into its own dockable window
+/// @brief Browser for the project's world files.
 /// @ingroup cpp_api
 class WorldsPanel {
 private:
@@ -39,41 +38,36 @@ private:
     std::vector<Row> mLoadedRows;
     std::vector<Row> mUnloadedRows;
 
-    /// @brief Called when a row's Edit button is clicked (after Load, for a
-    ///        previously-unloaded row)
+    /// Called when a row's Edit button is clicked.
     std::function<void(const std::filesystem::path&)> mOnWorldSelected;
 
-    /// @brief Called just before a world file is deleted, with its path - lets
-    ///        the owner close it in the viewport if it's the open one
+    /// Called before a world file is deleted.
     std::function<void(const std::filesystem::path&)> mOnWorldDeleted;
 
     void discover();
 
 public:
-    /// @brief Construct a WorldsPanel
-    /// @param resourceManager Polled for getLoaded<IWorldAsset>() and loaded from
-    /// @note resourceManager must outlive this panel
+    /// @param resourceManager Used to query and load worlds.
+    /// @note Must outlive this panel.
     explicit WorldsPanel(ResourceManager& resourceManager);
 
-    /// @brief Set the callback fired when a row's Edit button is clicked
-    /// @param callback Takes the world file's path
+    /// @brief Set the world-selected callback.
+    /// @param callback Receives the world file path.
     void setOnWorldSelected(std::function<void(const std::filesystem::path&)> callback) {
         mOnWorldSelected = std::move(callback);
     }
 
-    /// @brief Set the callback fired just before a world file is deleted
-    /// @param callback Takes the world file's path
+    /// @brief Set the world-deleted callback.
+    /// @param callback Receives the world file path.
     void setOnWorldDeleted(std::function<void(const std::filesystem::path&)> callback) {
         mOnWorldDeleted = std::move(callback);
     }
 
-    /// @brief Called once a project directory is open (see
-    ///        ResourceBrowserPanel::openProjectDirectory(), which ChromeLayer also
-    ///        forwards here)
-    /// @param dir The now-open project directory
+    /// @brief Set the current project directory.
+    /// @param dir The project directory.
     void setProjectDirectory(const std::filesystem::path& dir);
 
-    /// @brief Re-run discovery
+    /// @brief Refresh world discovery.
     void refresh();
 
     /// @brief Draw the panel

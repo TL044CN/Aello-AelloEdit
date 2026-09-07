@@ -17,31 +17,25 @@
 
 namespace Aello::Edit {
 
-/// @brief A project's `<name>.aello.xml` content
-/// @ingroup cpp_api
+/// @brief Project metadata: name and timestamps.
 struct ProjectMetadata {
     std::string name;
-    std::string createdUtc;    ///< ISO-8601, e.g. "2026-09-04T21:40:00Z"
-    std::string lastOpenedUtc; ///< ISO-8601, updated every ProjectMetadataIO::ensureAndTouch() call
+    std::string createdUtc;    ///< ISO-8601 creation timestamp
+    std::string lastOpenedUtc; ///< ISO-8601 last-opened timestamp
     int formatVersion = 1;
 };
 
-/// @brief Read/write ProjectMetadata's `<name>.aello.xml` file
+/// @brief Read/write project metadata files.
 namespace ProjectMetadataIO {
 
-/// @brief The `*.aello.xml` file directly under `projectDir`, if one exists
-/// @param projectDir The project root to look in
-/// @return The file's path, or nullopt if none is present
+/// @brief Find the project metadata file.
+/// @param projectDir Project root directory
+/// @return File path, or nullopt if not found.
 std::optional<std::filesystem::path> find(const std::filesystem::path& projectDir);
 
-/// @brief Ensure `projectDir` has a metadata file, bump its lastOpenedUtc to
-///        now, and return the result
-/// @details An existing file is read and re-saved with an updated
-///          lastOpenedUtc; a malformed one is treated the same as a missing
-///          one rather than blocking the project from opening. A missing file
-///          is created fresh, named after `projectDir`'s own folder name.
-/// @param projectDir The project root being opened
-/// @return The now-current metadata (already written back to disk)
+/// @brief Load or create project metadata and update the timestamp.
+/// @param projectDir Project root directory
+/// @return Metadata with updated lastOpenedUtc, written to disk.
 ProjectMetadata ensureAndTouch(const std::filesystem::path& projectDir);
 
 } // namespace ProjectMetadataIO

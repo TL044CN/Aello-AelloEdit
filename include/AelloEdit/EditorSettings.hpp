@@ -16,35 +16,25 @@
 
 namespace Aello::Edit {
 
-/// @brief AelloEdit-wide preferences, independent of any open project
-/// @details Persisted as a small `key=value` file (see load()/save()) next to
-///          wherever ImGui drops its own `imgui.ini`. A global editor
-///          preference, not project data.
-/// @ingroup cpp_api
+/// @brief Global editor preferences.
 struct EditorSettings {
-    /// @brief The most recentProjects a "File > Open Recent" submenu keeps
+    /// @brief Maximum recent projects to track
     static constexpr std::size_t ceMaxRecentProjects = 10;
 
-    /// @brief Resources tab: include the editor's own auto-generated default
-    ///        assets (Add Primitive meshes/material, unedited boilerplate
-    ///        shaders) alongside project assets
+    /// @brief Show auto-generated default assets in the Resources panel
     bool showResourceDefaults = false;
 
-    /// @brief Project root directories opened via File > New/Open Project,
-    ///        most-recently-opened first, capped at ceMaxRecentProjects; see
-    ///        noteProjectOpened()
+    /// @brief Recently opened project root directories, most recent first
     std::vector<std::filesystem::path> recentProjects;
 
-    /// @brief Load from disk, silently keeping defaults if the file is missing
-    ///        or unreadable
+    /// @brief Load settings from disk, or use defaults if missing.
     void load();
 
-    /// @brief Save to disk
+    /// @brief Save settings to disk.
     void save() const;
 
-    /// @brief Move `dir` to the front of recentProjects (removing any earlier
-    ///        occurrence first), trim to ceMaxRecentProjects, and save()
-    /// @param dir A project root that was just successfully opened
+    /// @brief Record a project as opened and save it to the recent projects list.
+    /// @param dir Project root directory
     void noteProjectOpened(const std::filesystem::path& dir);
 };
 

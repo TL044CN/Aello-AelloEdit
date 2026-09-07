@@ -37,20 +37,8 @@ class ITextureAsset;
 
 namespace Aello::Edit {
 
-/// @brief Lets the user build a brand-new Aello texture atlas interactively:
-///        import a texture, specify a grid cell size in pixels, click a cell
-///        to name it, or select a contiguous run of cells on one row to name
-///        as a timed animation Line - then save it as a real, schema-valid
-///        atlas manifest via ITextureAtlasAsset::writeNewFile().
-/// @details open() starts a new atlas from a blank grid; openExisting() reopens
-///          a previously-saved manifest for further edits, as long as it's
-///          within the single-image contiguous-grid shape
-///          ITextureAtlasAsset::readManifestSpec() can round-trip.
-///          Modeled as its own large ImGui::BeginPopupModal rather than a
-///          shared-Inspector-column panel like MaterialEditorPanel - a
-///          grid-overlay editor needs real canvas space
-///          those narrow columns don't have, the same reasoning
-///          NativeFileDialog's own directory browser already follows.
+/// @brief Build texture atlases interactively: set grid size, name tiles and
+///        animations, save the manifest.
 /// @ingroup cpp_api
 class AtlasEditorPanel {
 private:
@@ -58,15 +46,7 @@ private:
     IRenderer* mRenderer = nullptr;              ///< Non-owning - set via setup()
     std::filesystem::path mProjectDir;
 
-    /// @brief Built lazily on first open() - exists purely as a vehicle for
-    ///        ITextureAsset::instantiate()'s texture upload (a real ITexture,
-    ///        with a GPU sampler/imageView, only ever comes from a pipeline-
-    ///        bound instantiate() call - see ITextureAsset.hpp's own doc
-    ///        comment). Never actually bound/drawn with - reuses AelloGUI's
-    ///        own already-compiled "aello_gui_world_quad" shader pair (its
-    ///        fragment shader's "diffuseTexture" binding is all this needs),
-    ///        so no new shader files/CMake wiring are needed for this.
-    std::shared_ptr<IPipeline> mPreviewPipeline;
+    std::shared_ptr<IPipeline> mPreviewPipeline; ///< Preview pipeline for texture rendering.
 
     std::shared_ptr<ITextureAsset> mTexture;   ///< The imported source texture, CPU-side
     std::unique_ptr<ITexture> mPreviewTexture; ///< GPU-resident, from mTexture->instantiate()
@@ -85,15 +65,12 @@ private:
     bool mOpen = false;
     bool mOpenRequested = false;
 
-    /// @brief The cell a "Name Tile" click just targeted, awaiting confirmation
-    ///        in the name popup - pre-filled if that cell was already named
+    /// Cell awaiting tile name confirmation; pre-filled if already named.
     std::optional<std::pair<uint32_t, uint32_t>> mPendingTileCell; // (col, row)
     std::array<char, 128> mTileNameBuf{};
     bool mTileNamePopupRequested = false;
 
-    /// @brief "Define Line" is a two-click flow: the first click on a row sets
-    ///        this anchor; the second click (same row) computes the run and
-    ///        opens the line-naming popup, clearing this back to nullopt
+    /// Starting cell for two-click line definition (cleared when range confirmed).
     std::optional<std::pair<uint32_t, uint32_t>> mLineStartCell; // (col, row)
     std::optional<std::pair<uint32_t, uint32_t>>
         mPendingLineRange; // (startCol, row) - frameCount via mPendingLineCount
@@ -139,20 +116,14 @@ public:
         mProjectDir = dir;
     }
 
-    /// @brief Open the editor on `texturePath`, discarding any previous
-    ///        working state (tiles/lines/grid size) - see this class's own
-    ///        doc comment on why this never resumes an existing atlas
-    /// @param texturePath An already-imported (or freshly-imported) texture's
-    ///                    own absolute path
+    /// @brief Open the editor on a texture, discarding previous state.
+    /// @param texturePath Absolute path to the texture file.
     void open(const std::filesystem::path& texturePath);
 
-    /// @brief Reopen an already-saved atlas manifest for editing - populates the
-    ///        grid size, tiles and lines from it, and Save writes back to the
-    ///        same file
-    /// @param atlasXmlPath The atlas manifest .xml to reopen
-    /// @note A no-op (logs a warning) if the manifest is outside the shape
-    ///       ITextureAtlasAsset::readManifestSpec() can represent, or its source
-    ///       image can't be loaded
+    /// @brief Reopen a saved atlas manifest for editing.
+    /// @param atlasXmlPath Absolute path to the atlas manifest .xml file.
+    /// @note A no-op (logs a warning) if the manifest is outside the
+    ///       contiguous-grid shape or its source image cannot load.
     void openExisting(const std::filesystem::path& atlasXmlPath);
 
     /// @brief Set the callback fired right after a successful Save
@@ -160,8 +131,7 @@ public:
         mOnSaved = std::move(callback);
     }
 
-    /// @brief Draw the modal if open() has been called and Save/Cancel hasn't
-    ///        closed it yet - a no-op otherwise. Call once per frame.
+    /// @brief Draw the modal if open. Call once per frame.
     void draw();
 };
 

@@ -1,8 +1,7 @@
 /**
  * @file ScriptPickerModal.hpp
  * @author Shodan
- * @brief A modal picking a script (or typing a raw name) for a component field
- *        that references one, e.g. ScriptComponent::script
+ * @brief Modal to pick scripts or type names.
  * @version 0.1
  * @date 2026-09-05
  *
@@ -20,13 +19,11 @@ namespace Aello::Edit::ScriptPickerModal {
 /// @brief Called with the chosen script's name (its file's stem)
 using Callback = std::function<void(std::string)>;
 
-/// @brief Queue opening the picker
+/// @brief Queue opening the picker.
 /// @note Only one picker can be pending at a time.
-/// @param projectScriptsDir The open project's scripts/ directory
-/// @param currentValue The field's current value, pre-filled into the manual
-///                     entry field so re-opening the picker to tweak an existing
-///                     reference doesn't lose it
-/// @param callback Fired once, only on a successful pick/confirm (never on cancel)
+/// @param projectScriptsDir The open project's scripts/ directory.
+/// @param currentValue The field's current value, pre-filled in the manual entry field.
+/// @param callback Fired once on successful pick or confirm (never on cancel).
 void request(const std::filesystem::path& projectScriptsDir, const std::string& currentValue, Callback&& callback);
 
 /// @brief Draw the modal if it's open

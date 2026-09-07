@@ -49,18 +49,13 @@ namespace Aello::Edit {
 
 namespace {
 
-/// @brief An asset reference with its "$"/"%" marker stripped, for display only -
-///        the stored value keeps the marker (it's the canonical on-disk form)
+/// @brief Strip asset reference prefix for display.
 const char* displayRef(const std::string& ref) {
     if (ref.empty()) return "(none)";
     return AssetId::hasReferencePrefix(ref) ? ref.c_str() + 1 : ref.c_str();
 }
 
-/// @brief Whether a MeshComponent's mesh ref points at a native `.mesh.xml`
-///        (which binds its own per-submesh materials, so the component's
-///        Material field is unused)
-/// @param ref The MeshComponent::mesh value ("$mesh.x" / "%path" / a raw path)
-/// @return True if a `models/<stem>.mesh.xml` backs that reference
+/// @brief Check if a mesh reference points to a mesh.xml manifest.
 bool meshRefIsManifest(const std::string& ref) {
     if (ref.ends_with(".mesh.xml")) return true;
     if (ref.empty()) return false;

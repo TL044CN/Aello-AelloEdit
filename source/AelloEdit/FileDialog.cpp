@@ -37,8 +37,7 @@ std::filesystem::path startingDirectory() {
     return std::filesystem::current_path();
 }
 
-/// @brief Simple "*.ext" suffix matching - not full glob syntax, but every
-///        filter pattern this project actually passes is shaped that way
+/// @brief Match a path against file patterns.
 bool matchesFilter(const std::filesystem::path& path, const std::vector<std::string>& patterns) {
     if (patterns.empty()) return true;
 
@@ -60,9 +59,7 @@ void resetPending() {
     gPending = PendingDialog{};
 }
 
-/// @brief Fire whatever callback is pending (if any) with std::nullopt, then
-///        clear all pending state - called before overwriting a still-open
-///        dialog with a new request
+/// @brief Cancel pending dialog and fire its callback with nullopt.
 void cancelPendingIfAny() {
     if (gPending.mode == Mode::None) return;
     if (gPending.mode == Mode::Text) {

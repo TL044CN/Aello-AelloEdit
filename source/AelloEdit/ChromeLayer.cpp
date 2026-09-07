@@ -45,8 +45,7 @@
 
 namespace {
 
-/// @brief The toolbar's hand-drawn glyphs - no icon font, matching the editor's
-///        own RGrid/RGizmoCube "draw it ourselves" style
+/// @brief Toolbar icon kinds.
 enum class ToolIcon { Play, Pause, Stop, Select, Move, Rotate, Scale, Collider, NewEntity, Primitive };
 
 void drawToolGlyph(ImDrawList* dl, ImVec2 c, float r, ToolIcon icon, ImU32 col) {
@@ -348,8 +347,6 @@ void ChromeLayer::drawToolbar() {
     const bool worldOpen = mSceneViewport.hasWorldOpen();
     const PlayState state = mSceneViewport.getPlayState();
 
-    // One button toggles Play<->Pause by state (play() also resumes from Paused);
-    // Stop is separate.
     const bool playing = state == PlayState::Playing;
     if (toolButton("##playpause", playing ? ToolIcon::Pause : ToolIcon::Play, playing, worldOpen,
                    playing ? "Pause" : "Play")) {
@@ -553,7 +550,6 @@ void ChromeLayer::onRender(IRenderer& renderer) {
     mLog.draw(mLogPanelOpen);
     drawSettingsModal();
 
-    // The material editor's offscreen preview only renders while it has a selection.
     mPreviewLayer.setActive(mLeftPanelMode == LeftPanelMode::Material && mMaterialEditor.hasSelection());
 
     ImGuiID dockspaceId = ImGui::GetID("AelloEditDockspace");

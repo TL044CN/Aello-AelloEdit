@@ -18,8 +18,7 @@
 
 namespace Aello::Edit {
 
-/// @brief Non-recursive, sorted list of the regular files directly in `dir`
-///        that satisfy `predicate` - empty if `dir` doesn't exist
+/// @brief Return sorted regular files in dir that match predicate.
 inline std::vector<std::filesystem::path>
 listFiles(const std::filesystem::path& dir, const std::function<bool(const std::filesystem::path&)>& predicate) {
     std::vector<std::filesystem::path> files;

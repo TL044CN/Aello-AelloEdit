@@ -2,17 +2,15 @@
 
 class MyApp : public Aello::Application {
 public:
-    /// @brief Initializes the application
-    /// @details This function is called when the application is initialized.
-    /// @note This function is used to create the correct Window, Renderer and Layers.
-    ///       The respective initialization for each component will be done in run()!
+    /// @brief Create the window, renderer, and layers.
+    /// @note Component initialization happens in run().
     void onInit() override;
 
-    /// @brief Updates the application
-    /// @param deltaTime The time elapsed since the last update
+    /// @brief Update the application.
+    /// @param deltaTime Time elapsed since the last update, in seconds
     void onUpdate(float deltaTime) override;
 
-    /// @brief Shuts down the application
+    /// @brief Shut down the application.
     void onShutdown() override;
 };
 

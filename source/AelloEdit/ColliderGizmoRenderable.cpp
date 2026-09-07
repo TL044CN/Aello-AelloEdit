@@ -99,12 +99,17 @@ void appendPlanePatch(std::vector<LineVertex>& out, const glm::vec3& center, con
 
 } // namespace
 
-void RColliderGizmos::onInit(Aello::IRenderer& /*renderer*/) {}
+void RColliderGizmos::onInit(Aello::IRenderer& renderer) {
+    mPipeline = renderer.getPipeline(mPipelineDesc).get();
+}
 
-void RColliderGizmos::onRender(Aello::IPipeline& pipeline) {
+void RColliderGizmos::collectDrawCommands(std::vector<DrawCommand>& out) const {
     if (mVertexCount == 0 || not mVertexBuffer) return;
-    pipeline.pushObjectConstants(glm::mat4(1.0f));
-    pipeline.draw(mVertexBuffer);
+    DrawCommand command;
+    command.pipeline = mPipeline;
+    command.vertexBuffer = mVertexBuffer.get();
+    command.worldMatrix = glm::mat4(1.0f);
+    out.push_back(std::move(command));
 }
 
 void RColliderGizmos::onDestroy(Aello::IRenderer& renderer) {
@@ -140,8 +145,6 @@ void RColliderGizmos::rebuild(Aello::IRenderer& renderer, Aello::Registry& regis
             appendWireSphere(vertices, position + sphere->offset, sphere->radius, ceColliderColor);
         }
         if (const auto* plane = registry.tryGet<Physics::PlaneCollider>(entity)) {
-            // Mirror PhysicsWorld::detect()'s Transform-aware plane: oriented by
-            // the entity's orientation, through its position, + distance shift
             bool hasTransform = registry.tryGet<Aello::Transform>(entity) != nullptr;
             glm::vec3 rawNormal = hasTransform ? orientation * plane->normal : plane->normal;
             glm::vec3 n = glm::length(rawNormal) > 0.0001f ? glm::normalize(rawNormal) : glm::vec3(0.0f, 1.0f, 0.0f);

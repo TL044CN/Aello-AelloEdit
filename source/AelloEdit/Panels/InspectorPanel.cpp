@@ -1,8 +1,7 @@
 /**
  * @file InspectorPanel.cpp
  * @author Shodan
- * @brief Reflection-driven property editor for the selected scene entity,
- *        embedded in ChromeLayer's unified left-side property panel
+ * @brief Reflection-driven property editor for the selected scene entity.
  * @version 0.3
  * @date 2026-08-30
  *

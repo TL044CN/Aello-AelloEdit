@@ -284,7 +284,6 @@ void CodeEditorPanel::draw(IRenderer& renderer) {
                 ImGui::EndTabItem();
             }
 
-            // Closing a dirty tab needs confirmation; keep it open until answered.
             if (not document->open && document->dirty && mPendingClose != document.get()) {
                 document->open = true;
                 mPendingClose = document.get();
@@ -326,7 +325,7 @@ void CodeEditorPanel::drawPendingCloseModal() {
     }
     ImGui::SameLine();
     if (ImGui::Button("Cancel")) {
-        mPendingClose = nullptr; // tab stays open, still dirty
+        mPendingClose = nullptr;
         ImGui::CloseCurrentPopup();
     }
     ImGui::EndPopup();
@@ -338,7 +337,7 @@ void CodeEditorPanel::checkForExternalChanges() {
     mLastExternalCheckTime = now;
 
     for (std::unique_ptr<Document>& document : mDocuments) {
-        if (document.get() == mPendingExternalChange) continue; // already awaiting an answer
+        if (document.get() == mPendingExternalChange) continue;
 
         std::filesystem::file_time_type diskTime = diskWriteTimeOf(document->path);
         if (diskTime == document->diskWriteTime) continue;
@@ -371,8 +370,6 @@ void CodeEditorPanel::drawPendingExternalChangeModal() {
     }
     ImGui::SameLine();
     if (ImGui::Button("Keep mine")) {
-        // Don't reload, just adopt the disk mtime so this doesn't re-prompt
-        // every check until the file changes again.
         document.diskWriteTime = diskWriteTimeOf(document.path);
         mPendingExternalChange = nullptr;
         ImGui::CloseCurrentPopup();

@@ -14,25 +14,19 @@
 
 namespace Aello::Edit {
 
-/// @brief Shows Aello::Logger::recentEntries() (the last 200 log lines,
-///        engine-wide) in a scrollable, color-coded, level-filterable window
-/// @details Lets the user read the engine log without a terminal attached;
-///          see ChromeLayer's Edit > Open Log menu item.
+/// @brief Log window showing recent engine messages.
 /// @ingroup cpp_api
 class LogPanel {
 private:
     bool mAutoScroll = true;
     int mMinLevelFilter = 0; ///< An Aello::LogLevel value; entries below this are hidden
 
-    /// @brief Entries logged at or before this instant are hidden; Logger
-    ///        itself has no clear(), so "Clear" just moves this forward
+    /// Entries logged before this time are hidden.
     std::chrono::system_clock::time_point mClearedBefore{};
 
 public:
-    /// @brief Draw the "Log" window if `open` is true
-    /// @param open Bound to the window's own close button; clicking it
-    ///             clears this to false, which the caller's own "Open Log"
-    ///             menu item checkmark should be bound to too
+    /// @brief Draw the "Log" window if open is true.
+    /// @param open Bound to the window's close button; false when closed.
     void draw(bool& open);
 };
 

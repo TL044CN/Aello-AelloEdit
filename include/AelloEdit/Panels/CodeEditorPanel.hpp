@@ -1,8 +1,7 @@
 /**
  * @file CodeEditorPanel.hpp
  * @author Shodan
- * @brief Multi document syntax highlighting code editor for the project's
- *        HLSL shaders and C# scripts, docked as a tab beside the Viewport
+ * @brief Multi-document code editor for HLSL shaders and C# scripts.
  * @version 0.1
  * @date 2026-09-04
  *
@@ -11,9 +10,6 @@
  */
 #pragma once
 
-// <cstdint> must precede <TextEditor.h>: the vendored header uses uint8_t and
-// uint64_t without including it itself, and would not compile as this
-// header's first include.
 #include <cstdint>
 
 #include <TextEditor.h>
@@ -40,13 +36,8 @@ struct CodeBuildResult {
     std::string log;
 };
 
-/// @brief One "Code Editor" dock window with an internal tab bar over open
-///        documents. Shader tabs get a Compile button
-///        (ShaderCompiler::compile() + IRenderer::invalidateShader()); script
-///        tabs get a Build button that runs the callback set via
-///        setOnScriptBuildRequested(). Syntax highlighting is HLSL for shaders
-///        and a hand-written C# definition for scripts (ImGuiColorTextEdit
-///        ships no C# one).
+/// @brief Code editor with syntax highlighting for HLSL shaders and C# scripts.
+/// @details Shader tabs have a Compile button; script tabs have a Build button.
 /// @ingroup cpp_api
 class CodeEditorPanel {
 private:
@@ -63,17 +54,16 @@ private:
         bool buildOk = false;
         bool dirty = false;
         bool open = true; ///< Bound to the tab's close button
-        /// @brief path's on-disk mtime as of the last read/write this panel did -
-        ///        see checkForExternalChanges()
+        /// File modification time as of last read or write.
         std::filesystem::file_time_type diskWriteTime{};
     };
 
     std::filesystem::path mProjectDir;
     std::vector<std::unique_ptr<Document>> mDocuments;
-    const Document* mFocusRequest = nullptr;    ///< Tab to select on the next frame
-    Document* mPendingClose = nullptr;          ///< A dirty tab awaiting its close confirmation
-    Document* mPendingExternalChange = nullptr; ///< A dirty tab awaiting its reload-from-disk confirmation
-    double mLastExternalCheckTime = -1.0;       ///< ImGui::GetTime() as of the last disk-mtime sweep
+    const Document* mFocusRequest = nullptr;    ///< Tab to select next frame.
+    Document* mPendingClose = nullptr;          ///< Dirty tab awaiting close confirmation.
+    Document* mPendingExternalChange = nullptr; ///< Dirty tab awaiting reload confirmation.
+    double mLastExternalCheckTime = -1.0;       ///< Time of last disk modification check.
 
     std::function<CodeBuildResult(std::filesystem::path)> mOnScriptBuildRequested;
 
@@ -110,13 +100,7 @@ private:
     /// @brief Draw the Save/Discard/Cancel modal for mPendingClose, if one is set
     void drawPendingCloseModal();
 
-    /// @brief Sweep open documents (throttled to about once a second) for a
-    ///        file whose on-disk mtime moved past what this panel last read/wrote
-    /// @details A clean tab reloads silently. A dirty tab instead queues
-    ///          mPendingExternalChange for drawPendingExternalChangeModal() -
-    ///          same "don't clobber unsaved edits" reasoning as the close-tab
-    ///          confirmation, just triggered by an external edit instead of a
-    ///          close click.
+    /// @brief Check for external file modifications; clean tabs reload silently.
     void checkForExternalChanges();
 
     /// @brief Draw the Reload/Keep-mine modal for mPendingExternalChange, if one is set
@@ -129,10 +113,9 @@ public:
         mProjectDir = dir;
     }
 
-    /// @brief Set the callback a script tab's Build button runs after saving
-    /// @note Its CodeBuildResult::log is shown in the build log pane. Left
-    ///       unset (e.g. no CoreCLR backend), the Build button stays hidden.
-    /// @param callback Takes the saved .cs or .csproj path, returns the build outcome
+    /// @brief Set the callback script tabs' Build button runs after saving.
+    /// @note If unset, the Build button stays hidden.
+    /// @param callback Receives the saved .cs or .csproj path; returns the build outcome.
     void setOnScriptBuildRequested(std::function<CodeBuildResult(std::filesystem::path)>&& callback) {
         mOnScriptBuildRequested = std::move(callback);
     }
@@ -141,10 +124,10 @@ public:
     /// @param sourcePath The shader source file's path
     void openShader(const std::filesystem::path& sourcePath);
 
-    /// @brief Open the source for a material declared compiled .spv path
+    /// @brief Open the source for a compiled .spv file declared in a material.
     /// @note Resolves `shaders/<stem>.{hlsl,vert,frag,geom,comp,glsl}`,
-    ///       generating a starter from ShaderTemplates if none exists.
-    /// @param spvPath The compiled .spv path as a material declares it
+    ///       creating a starter from ShaderTemplates if none exists.
+    /// @param spvPath The compiled .spv file path from the material.
     void openShaderFromCompiledPath(const std::filesystem::path& spvPath);
 
     /// @brief Open a C# script file with C# highlighting, or a .csproj as plain text

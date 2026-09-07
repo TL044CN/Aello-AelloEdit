@@ -21,23 +21,16 @@ namespace Aello::Edit {
 
 class SceneViewportLayer;
 
-/// @brief A custom ImGui draw override for one component type whose generic
-///        reflected-field editor isn't enough (e.g. a field that references
-///        another asset and wants a "Select" picker button)
-/// @details Kept separate from Aello::ComponentRegistry so AelloEngine never
-///          depends on ImGui. Keyed by std::type_index. A component with no
-///          entry here is drawn generically from ComponentRegistryEntry::fields.
-/// @ingroup cpp_api
+/// @brief Custom ImGui draw override for a component type.
 struct ComponentDrawEntry {
     std::type_index type;
-    /// @brief Draws the component's fields; returns true if one changed this
-    ///        frame. Gets the owning scene + entity for draws that need to act on
-    ///        siblings (e.g. a collider's "Fit to Mesh" reads the MeshComponent).
+    /// @brief Draw the component fields. Return true if changed this frame.
+    ///        Receives the owning scene and entity for draws that need
+    ///        sibling data (e.g. Collider "Fit to Mesh" needs MeshComponent).
     bool (*draw)(void* component, SceneViewportLayer& scene, Entity entity);
-    /// @brief Called after draw() returns true, with the edited entity
+    /// @brief Called after draw() returns true.
     void (*onChanged)(SceneViewportLayer&, Entity);
-    /// @brief Called after this component was removed from the entity; nullptr
-    ///        if removal needs no viewport sync
+    /// @brief Called after component removal, or nullptr if not needed.
     void (*onRemoved)(SceneViewportLayer&, Entity);
 };
 
@@ -52,15 +45,13 @@ private:
     std::vector<ComponentDrawEntry> mEntries;
 };
 
-/// @brief Register every known component type's ImGui draw entry - call once,
-///        before the first Inspector draw (see ChromeLayer's constructor)
+/// @brief Register custom draw overrides for all component types.
 void registerComponentDraws();
 
-/// @brief Set the open project's root directory - used by draw entries that
-///        browse project-relative assets (e.g. SpriteComponent's Select button)
+/// @brief Set the project directory for asset browsing in draw entries.
 void setComponentDrawProjectDirectory(const std::filesystem::path& dir);
 
-/// @brief Get the directory set by setComponentDrawProjectDirectory()
+/// @brief Get the project directory for asset browsing.
 const std::filesystem::path& getComponentDrawProjectDirectory();
 
 } // namespace Aello::Edit

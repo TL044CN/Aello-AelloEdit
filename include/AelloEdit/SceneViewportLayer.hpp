@@ -75,44 +75,16 @@ class IScriptAsset;
 
 namespace Aello::Edit {
 
-/// @brief A real ILayer, pushed into Application's own layer stack (see
-///        AelloEdit/source/main.cpp) - not a plain composed member - because its
-///        offscreen render pass is recorded from onShadowPass(), which only ever
-///        runs for layers Application::run() itself drives each frame (see
-///        AelloEngine/source/Core/Application.cpp's frame loop). Never consumes
-///        app-wide mouse/keyboard input (see the onCursorMove()/etc overrides'
-///        own doc comments) - ViewportPanel drives getOrbitController() directly
-///        from ImGui hover/drag state instead, the same pattern
-///        Aello_GUI::PreviewWindow already uses for AssetPreviewLayer.
-/// @details Keeps its own authoritative WorldData copy (mWorldData), edited in
-///          lockstep with the live Registry by every Inspector field edit -
-///          never reverse-engineered from the Registry. mLiveEntities runs
-///          parallel to mWorldData.entities (same index, same order - both come
-///          from the one instantiate() call in applyOpenWorld()), so
-///          getPlacement() is a simple index lookup. Structural changes that
-///          touch GPU resources (opening a different world) are deferred to the
-///          next onUpdate() via mPendingOpenPath, mirroring
-///          Aello_GUI::AssetPreviewLayer::mPendingPreview's own doc comment on
-///          why: a row click arrives from ChromeLayer's onRender(), which runs
-///          after this frame's onShadowPass() already recorded draw calls
-///          against the currently-live entities - destroying them right there
-///          would corrupt that recording. Field edits (Transform/light values)
-///          need no such deferral: they're plain component data read fresh every
-///          frame, not referenced by an in-flight command buffer.
-/// @ingroup cpp_api
+/// @brief Scene editor viewport with live world and edit-time physics.
 class SceneViewportLayer : public ILayer {
 public:
-    /// @brief Stopped = editing; Playing = physics stepping; Paused = physics
-    ///        frozen but the simulated state kept on screen (stop() restores it)
+    /// @brief Play/Pause/Stop state.
     enum class PlayState { Stopped, Playing, Paused };
 
-    /// @brief In-viewport manipulator mode for the selected entity, chosen from
-    ///        the toolbar. None hides the manipulator. Collider drives the box
-    ///        handles on the selected entity's collider instead of its Transform.
+    /// @brief Gizmo manipulator mode: None, Translate, Rotate, Scale, or Collider.
     enum class GizmoMode { None, Translate, Rotate, Scale, Collider };
 
-    /// @brief A viewport ray hit - the entity plus the world-space sphere it was
-    ///        hit through (for drawing a hover highlight around it)
+    /// @brief Result of a viewport ray cast.
     struct PickHit {
         Entity entity;
         glm::vec3 center;
@@ -132,33 +104,20 @@ private:
 
     std::optional<Entity> mSelectedEntity;
     std::optional<std::filesystem::path> mPendingOpenPath;
-    std::vector<Entity> mPendingRebuilds; ///< See queueRenderableRebuild()
-    std::vector<Entity> mPendingDeletes;  ///< See deleteEntity()
-    bool mPendingClose = false;           ///< See closeWorld()
+    std::vector<Entity> mPendingRebuilds; ///< Entities queued for renderable rebuild
+    std::vector<Entity> mPendingDeletes;  ///< Entities queued for deletion
+    bool mPendingClose = false;           ///< Flag to close the open world
 
-    /// @brief Borrows mRegistry, so it stays valid across world reopens - lazily
-    ///        emplaced on the first play().
+    /// @brief Physics world for the scene
     std::optional<Physics::PhysicsWorld> mPhysics;
 
-    /// @brief Drives OrbitCameraController/FPSCameraController/
-    ///        ThirdPersonCameraController component entities while playing;
-    ///        emplaced in play(), reset in stop()/teardownOpenWorld(). Not
-    ///        scripting-gated: a core engine feature, independent of whether
-    ///        AelloScript is compiled in.
+    /// @brief Active during play, drives camera controller components
     std::optional<CameraControllerSystem> mCameraControllerSystem;
 
-    /// @brief Plays AudioComponent clips while playing (playOnStart on world
-    ///        load, looping voices stopped on Stop); emplaced in play(), reset
-    ///        in stop()/teardownOpenWorld().
+    /// @brief Active during play, plays audio component clips
     std::optional<AudioComponentSystem> mAudioComponentSystem;
 #ifdef AELLO_EDIT_HAS_SCRIPTING
-    /// @brief Runs the ScriptComponent behaviors while playing - update() before
-    ///        the physics step, dispatchCollisions() after. Emplaced in play(),
-    ///        reset in stop()/teardownOpenWorld(). Borrows mRegistry + the backend.
-    /// @details The composite backend serves both C# scripts (from the open
-    ///          project's built assembly, via setScriptAsset()) and the native
-    ///          builtins (Spin/Bob/WasdMove). Member-init order matters: the
-    ///          composite references the two backends declared above it.
+    /// @brief Active during play, runs script behaviors
     Script::NativeScriptBackend mNativeScriptBackend;
 #ifdef AELLO_SCRIPT_HAS_MANAGED
     Script::ManagedScriptBackend mManagedScriptBackend;
@@ -171,45 +130,30 @@ private:
     PlayState mPlayState = PlayState::Stopped;
     GizmoMode mGizmoMode = GizmoMode::Translate;
 
-    /// @brief Set by stop(); handled in onUpdate() where a renderer is in scope
-    ///        (like mPendingClose). Leaving Play tears every live entity down
-    ///        and re-instantiates the world from mWorldData, so a script's
-    ///        Play-mode spawns/destroys and physics all reset to the authored
-    ///        state.
+    /// @brief Flag to stop play and restore from mWorldData
     bool mPendingStop = false;
 
     std::shared_ptr<IRenderTarget> mRenderTarget;
-    OrbitCameraController* mOrbitController = nullptr; ///< Non-owning - owned by ILayer::mCameraController
+    OrbitCameraController* mOrbitController = nullptr; ///< Orbit camera controller
 
-    /// @brief The viewport's own reference grid - built once in onAttach(),
-    ///        rendered directly in onShadowPass() outside the Registry/
-    ///        RenderableRef path (never an ECS entity, never saved into a
-    ///        World) - see GridRenderable.hpp's own doc comment
+    /// @brief Viewport reference grid
     std::unique_ptr<RGrid> mGrid;
     std::shared_ptr<IPipeline> mGridPipeline;
 
-    /// @brief The viewport's own orientation-indicator cube - see
-    ///        GizmoCubeRenderable.hpp's own doc comment. Repositioned every
-    ///        frame from the current camera in onUpdate().
+    /// @brief Viewport orientation indicator cube
     std::unique_ptr<RGizmoCube> mGizmo;
     std::shared_ptr<IPipeline> mGizmoPipeline;
 
-    /// @brief Wireframe range/direction gizmos for the scene's light entities -
-    ///        rebuilt in onUpdate() only when the light set or selection changed
+    /// @brief Light entity wireframe gizmos
     std::unique_ptr<RLightGizmos> mLightGizmos;
     std::shared_ptr<IPipeline> mLightGizmoPipeline;
     std::size_t mLightGizmoSignature = 0;
 
-    /// @brief Wireframe collider gizmo for the selected entity only - rebuilt in
-    ///        onUpdate() when the selection or that entity's collider/Transform
-    ///        changed. Shares mLightGizmoPipeline (both LineList gizmo geometry).
+    /// @brief Selected entity collider wireframe gizmo
     std::unique_ptr<RColliderGizmos> mColliderGizmos;
     std::size_t mColliderGizmoSignature = 0;
 
-    /// @brief Frustum / view-box gizmos for the scene's camera entities - rebuilt
-    ///        in onUpdate() when the camera set, the selection or the viewport
-    ///        aspect changed. Wireframe shares mLightGizmoPipeline; the selected
-    ///        camera's translucent volume fill uses mCameraGizmoFillPipeline.
+    /// @brief Camera entity frustum and view-box gizmos
     std::unique_ptr<RCameraGizmos> mCameraGizmos;
     std::shared_ptr<IPipeline> mCameraGizmoFillPipeline;
     std::size_t mCameraGizmoSignature = 0;

@@ -1,8 +1,7 @@
 /**
  * @file InspectorPanel.hpp
  * @author Shodan
- * @brief Reflection-driven property editor for the selected scene entity,
- *        embedded in ChromeLayer's unified left-side property panel
+ * @brief Reflection-driven property editor for the selected scene entity.
  * @version 0.2
  * @date 2026-08-29
  *
@@ -15,8 +14,6 @@ namespace Aello::Edit {
 
 class SceneViewportLayer;
 
-/// @brief The InspectorPanel is a reflection-driven property editor for the currently-selected
-///        entity in the scene, embedded in ChromeLayer's unified left-side property panel.
 /// @ingroup cpp_api
 class InspectorPanel {
 private:
@@ -24,12 +21,12 @@ private:
     /// @note This must outlive the panel
 
 public:
-    /// @param scene The scene to inspect the selected entity of
+    /// @param scene The scene whose selected entity will be inspected.
     void setScene(SceneViewportLayer* scene) {
         mScene = scene;
     }
 
-    /// @brief Draw this panel's content into the currently-open ImGui window
+    /// @brief Draw the panel's content into the open ImGui window.
     void drawContent();
 };
 

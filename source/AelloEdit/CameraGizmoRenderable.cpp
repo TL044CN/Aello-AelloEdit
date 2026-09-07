@@ -151,18 +151,26 @@ void uploadBuffer(Aello::IPipeline& pipeline, std::unique_ptr<Aello::VertexBuffe
 
 } // namespace
 
-void RCameraGizmos::onInit(Aello::IRenderer& /*renderer*/) {}
-
-void RCameraGizmos::onRender(Aello::IPipeline& linePipeline) {
-    if (mLineVertexCount == 0 || not mLineBuffer) return;
-    linePipeline.pushObjectConstants(glm::mat4(1.0f));
-    linePipeline.draw(mLineBuffer);
+void RCameraGizmos::onInit(Aello::IRenderer& renderer) {
+    mLinePipeline = renderer.getPipeline(mLinePipelineDesc).get();
+    mFillPipeline = renderer.getPipeline(mFillPipelineDesc).get();
 }
 
-void RCameraGizmos::renderFill(Aello::IPipeline& fillPipeline) {
-    if (mFillVertexCount == 0 || not mFillBuffer) return;
-    fillPipeline.pushObjectConstants(glm::mat4(1.0f));
-    fillPipeline.draw(mFillBuffer);
+void RCameraGizmos::collectDrawCommands(std::vector<DrawCommand>& out) const {
+    if (mLineVertexCount != 0 && mLineBuffer) {
+        DrawCommand command;
+        command.pipeline = mLinePipeline;
+        command.vertexBuffer = mLineBuffer.get();
+        command.worldMatrix = glm::mat4(1.0f);
+        out.push_back(std::move(command));
+    }
+    if (mFillVertexCount != 0 && mFillBuffer) {
+        DrawCommand command;
+        command.pipeline = mFillPipeline;
+        command.vertexBuffer = mFillBuffer.get();
+        command.worldMatrix = glm::mat4(1.0f);
+        out.push_back(std::move(command));
+    }
 }
 
 void RCameraGizmos::onDestroy(Aello::IRenderer& renderer) {

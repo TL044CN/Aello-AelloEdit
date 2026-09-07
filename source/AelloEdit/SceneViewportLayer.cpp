@@ -31,6 +31,7 @@
 #include <Aello/Renderer/LightComponents.hpp>
 #include <Aello/Renderer/MeshComponent.hpp>
 #include <Aello/Renderer/RenderableRef.hpp>
+#include <Aello/Renderer/Scene/DrawListBuilder.hpp>
 #include <Aello/Renderer/Renderables/MeshRenderable.hpp>
 #include <Aello/Renderer/Renderables/SpriteRenderable.hpp>
 #include <Aello/Renderer/SpriteComponent.hpp>
@@ -164,31 +165,16 @@ void SceneViewportLayer::onShadowPass(IRenderer& renderer) {
         renderEntities(mRegistry, renderer, [this](Entity entity) {
             return isEntityViewportVisible(entity);
         });
-    if (showEditorAids() && mGrid && mGridPipeline) {
-        mGridPipeline->bind(renderer);
-        pushCameraTo(*mGridPipeline, renderer);
-        mGrid->onRender(*mGridPipeline);
-        mGridPipeline->unbind(renderer);
-    }
-    if (showEditorAids() && hasWorldOpen() && mLightGizmoPipeline) {
-        mLightGizmoPipeline->bind(renderer);
-        pushCameraTo(*mLightGizmoPipeline, renderer);
-        if (mLightGizmos) mLightGizmos->onRender(*mLightGizmoPipeline);
-        if (mColliderGizmos) mColliderGizmos->onRender(*mLightGizmoPipeline);
-        if (mCameraGizmos) mCameraGizmos->onRender(*mLightGizmoPipeline);
-        mLightGizmoPipeline->unbind(renderer);
-    }
-    if (showEditorAids() && hasWorldOpen() && mCameraGizmoFillPipeline && mCameraGizmos) {
-        mCameraGizmoFillPipeline->bind(renderer);
-        pushCameraTo(*mCameraGizmoFillPipeline, renderer);
-        mCameraGizmos->renderFill(*mCameraGizmoFillPipeline);
-        mCameraGizmoFillPipeline->unbind(renderer);
-    }
-    if (showEditorAids() && mGizmo && mGizmoPipeline) {
-        mGizmoPipeline->bind(renderer);
-        pushCameraTo(*mGizmoPipeline, renderer);
-        mGizmo->onRender(*mGizmoPipeline);
-        mGizmoPipeline->unbind(renderer);
+    if (showEditorAids()) {
+        std::vector<Aello::LooseRenderable> aids;
+        if (mGrid) aids.push_back({mGrid.get()});
+        if (mGizmo) aids.push_back({mGizmo.get()});
+        if (hasWorldOpen()) {
+            if (mLightGizmos) aids.push_back({mLightGizmos.get()});
+            if (mColliderGizmos) aids.push_back({mColliderGizmos.get()});
+            if (mCameraGizmos) aids.push_back({mCameraGizmos.get()});
+        }
+        mSceneRenderer.render(aids, renderer, getCamera(), nullptr);
     }
     renderer.endOffscreenPass();
 }
@@ -227,17 +213,12 @@ void SceneViewportLayer::onUpdate(float deltaTime, IRenderer& renderer) {
 
     if (hasWorldOpen()) {
         if (mPlayState == PlayState::Playing) {
-            const float step = std::min(deltaTime, 0.05f); // clamp - no substepping
-            // CameraControllerSystem must run before updateCameraFromRegistry(): it
-            // writes this frame's controller pose into Transform, which
-            // updateCameraFromRegistry() then reads to derive the live camera; see
-            // CameraControllerSystem::update()'s own doc comment.
+            const float step = std::min(deltaTime, 0.05f);
             if (mCameraControllerSystem) mCameraControllerSystem->update(step);
             if (mAudioComponentSystem) mAudioComponentSystem->update(step);
-            // Play honours the world's authored active camera; stop() restores the orbit cam.
             updateCameraFromRegistry(mRegistry, getAspectRatio());
 #ifdef AELLO_EDIT_HAS_SCRIPTING
-            if (mScriptSystem) mScriptSystem->update(step); // scripts move things before physics sees them
+            if (mScriptSystem) mScriptSystem->update(step);
 #endif
             if (mPhysics) {
                 mPhysics->step(step);
@@ -249,8 +230,6 @@ void SceneViewportLayer::onUpdate(float deltaTime, IRenderer& renderer) {
                 markLightsDirty();
             }
 #ifdef AELLO_EDIT_HAS_SCRIPTING
-            // Entities a script asked to destroy this frame (from OnUpdate or
-            // OnCollision), torn down now that the step is done.
             for (Entity dead : Script::SceneCommands::instance().takeDestroyRequests())
                 despawnLiveEntity(dead, renderer);
             for (const auto& request : Script::SceneCommands::instance().takeTintRequests())
@@ -492,8 +471,6 @@ void SceneViewportLayer::play() {
         return;
     }
 
-    // No pre-play snapshot: Stop re-instantiates the world from mWorldData, which
-    // resets transforms, velocities, and any entities a script spawned/destroyed.
     if (not mPhysics) mPhysics.emplace(mRegistry, mWorldData.metadata.gravity);
     mPhysics->setGravity(mWorldData.metadata.gravity);
 #ifdef AELLO_EDIT_HAS_SCRIPTING
@@ -515,8 +492,6 @@ void SceneViewportLayer::pause() {
 
 void SceneViewportLayer::stop() {
     if (mPlayState == PlayState::Stopped) return;
-    // Deferred to onUpdate(): resetWorldToAuthored() needs a renderer, and tears
-    // down + re-instantiates every entity, not safe mid-frame.
     mPendingStop = true;
 }
 
@@ -588,8 +563,6 @@ void SceneViewportLayer::resetWorldToAuthored(IRenderer& renderer) {
     mPlayState = PlayState::Stopped;
     markLightsDirty();
 
-    // Hand the viewport back to the editor's orbit camera (Play may have swapped
-    // in a world-authored camera via updateCameraFromRegistry()).
     clearRegistryCamera();
     setCamera(mOrbitController->getCamera());
 }
@@ -854,8 +827,6 @@ void SceneViewportLayer::notifyAssetChanged(const std::filesystem::path& path) {
                 queueRenderableRebuild(entity);
                 continue;
             }
-            // A native .mesh.xml entity rebuilds when the manifest itself, or any
-            // of its per-submesh materials, changes.
             try {
                 auto meshAsset = mResourceManager.load<IMeshAsset>(AssetId::fromString(mesh->mesh));
                 bool hit = meshAsset->getPath() == path;
@@ -986,8 +957,6 @@ Entity SceneViewportLayer::addPrimitive(PrimitiveKind kind, PlaneAxis planeAxis)
     const char* stem = primitiveStem(kind);
     const std::string meshId = std::string("mesh.") + stem;
     const std::string materialId = "material.primitive_lit";
-    // Canonical, self-describing form for the MeshComponent's on-disk attributes
-    // (registerAsset() below keeps the bare id form it expects).
     const std::string meshRef = std::string(1, AssetId::ceIdPrefix) + meshId;
     const std::string materialRef = std::string(1, AssetId::ceIdPrefix) + materialId;
 

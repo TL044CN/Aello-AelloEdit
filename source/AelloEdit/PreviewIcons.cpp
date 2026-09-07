@@ -120,7 +120,7 @@ std::vector<uint8_t> bakeLitSpherePixels(uint32_t size, const glm::vec3& baseCol
                                          const glm::vec3& emissive) {
     std::vector<uint8_t> pixels(static_cast<size_t>(size) * size * 4, 0);
     glm::vec3 lightDir = glm::normalize(glm::vec3(-0.5f, 0.6f, 1.0f));
-    glm::vec3 viewDir(0.0f, 0.0f, 1.0f); // camera looks straight at the sphere along +Z
+    glm::vec3 viewDir(0.0f, 0.0f, 1.0f);
     glm::vec3 halfVec = glm::normalize(lightDir + viewDir);
     float shininess = glm::mix(4.0f, 128.0f, glm::clamp(1.0f - roughness, 0.0f, 1.0f));
     glm::vec3 specularTint = glm::mix(glm::vec3(0.04f), baseColor, glm::clamp(metallic, 0.0f, 1.0f));
