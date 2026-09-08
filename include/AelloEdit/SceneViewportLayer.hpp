@@ -64,6 +64,7 @@ class ICamera;
 class OrbitCameraController;
 class IRenderTarget;
 class IPipeline;
+class PostProcessing;
 
 } // namespace Aello
 
@@ -134,6 +135,8 @@ private:
     bool mPendingStop = false;
 
     std::shared_ptr<IRenderTarget> mRenderTarget;
+    std::shared_ptr<IRenderTarget> mHdrTarget;         ///< The RGBA16F target the scene renders into
+    std::unique_ptr<PostProcessing> mViewportPost;     ///< Resolves mHdrTarget into mRenderTarget
     OrbitCameraController* mOrbitController = nullptr; ///< Orbit camera controller
 
     /// @brief Viewport reference grid
@@ -192,6 +195,10 @@ private:
     ///        only. Removed as soon as the world has a real light.
     void ensureViewportLighting();
 
+    /// @brief Register every live scene pipeline that samples a shadow map with
+    ///        this layer's ShadowRenderer. Idempotent - safe to call every frame.
+    void registerSceneShadowReceivers();
+
     /// @brief The actual renderable-rebuild logic, run once it's safe to - see
     ///        queueRenderableRebuild(). Dispatches to whichever of the two
     ///        renderable components `entity` carries (SpriteComponent or
@@ -242,13 +249,20 @@ public:
     ///                        assets - must outlive this layer
     SceneViewportLayer(uint32_t widthPx, uint32_t heightPx, ResourceManager& resourceManager);
 
+    /// @brief Destructor - defined in the .cpp so a forward-declared member type
+    ///        (PostProcessing) stays incomplete in this header
+    ~SceneViewportLayer() override;
+
     void onAttach(IRenderer& renderer) override;
     void onDetach() override;
     void onDestroy(IRenderer& renderer) override;
     /// @brief No-op - nothing is composited into the main pass, ViewportPanel
     ///        samples getRenderTarget() itself
     void onRender(IRenderer& renderer) override;
-    void onShadowPass(IRenderer& renderer) override;
+
+    /// @brief Render the scene shadow maps, the HDR scene, the tonemap resolve
+    ///        and the editor gizmos into this layer's own targets
+    void onOffscreenPass(IRenderer& renderer) override;
     void onUpdate(float deltaTime, IRenderer& renderer) override;
 
     /// @name Never consumed - see this class's own doc comment

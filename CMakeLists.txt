@@ -95,6 +95,9 @@ aello_gui_add_shaders(Aello_Edit)
 # runtime ShaderCompiler an opened project's own materials use.
 aello_add_shaders(Aello_Edit ${CMAKE_CURRENT_SOURCE_DIR}/shaders)
 
+# Compile the engine's runtime shaders (tonemap, fullscreen quad, shadow cast)
+aello_add_engine_runtime_shaders(Aello_Edit)
+
 aello_add_fonts(Aello_Edit ${CMAKE_CURRENT_SOURCE_DIR}/fonts)
 
 # Baked at configure time for CodeEditorPanel's runtime glslc/dxc invocation -

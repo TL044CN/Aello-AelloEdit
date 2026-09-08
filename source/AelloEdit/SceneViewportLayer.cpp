@@ -27,11 +27,13 @@
 #include <Aello/Renderer/IRenderTarget.hpp>
 #include <Aello/Renderer/IRenderer.hpp>
 #include <Aello/Renderer/IShader.hpp>
+#include <Aello/Renderer/ITexture.hpp>
 #include <Aello/Renderer/Light.hpp>
 #include <Aello/Renderer/LightComponents.hpp>
 #include <Aello/Renderer/MeshComponent.hpp>
 #include <Aello/Renderer/RenderableRef.hpp>
 #include <Aello/Renderer/Scene/DrawListBuilder.hpp>
+#include <Aello/Renderer/Scene/PostProcessing.hpp>
 #include <Aello/Renderer/Renderables/MeshRenderable.hpp>
 #include <Aello/Renderer/Renderables/SpriteRenderable.hpp>
 #include <Aello/Renderer/SpriteComponent.hpp>
@@ -75,8 +77,14 @@ constexpr float ceViewportCameraFar = 200.0f;
 SceneViewportLayer::SceneViewportLayer(uint32_t widthPx, uint32_t heightPx, ResourceManager& resourceManager)
     : mResourceManager(resourceManager), mWidthPx(widthPx), mHeightPx(heightPx) {}
 
+SceneViewportLayer::~SceneViewportLayer() = default;
+
 void SceneViewportLayer::onAttach(IRenderer& renderer) {
     mRenderTarget = renderer.createColorRenderTarget(mWidthPx, mHeightPx, glm::vec4(0.05f, 0.05f, 0.07f, 1.0f));
+    mHdrTarget = renderer.createColorRenderTarget(mWidthPx, mHeightPx, glm::vec4(0.05f, 0.05f, 0.07f, 1.0f),
+                                                  ITexture::Format::RGBA16F);
+    mViewportPost = std::make_unique<PostProcessing>(renderer, mRenderTarget.get());
+    initShadows(renderer, &mRegistry);
 
     auto camera = CameraBuilder{}
                       .perspective()
@@ -154,17 +162,33 @@ void SceneViewportLayer::onDestroy(IRenderer& renderer) {
     if (mLightGizmos) mLightGizmos->onDestroy(renderer);
     if (mColliderGizmos) mColliderGizmos->onDestroy(renderer);
     if (mCameraGizmos) mCameraGizmos->onDestroy(renderer);
+    if (mViewportPost) mViewportPost->destroy(renderer);
+    ILayer::onDestroy(renderer);
 }
 
 void SceneViewportLayer::onRender(IRenderer& /*renderer*/) {}
 
-void SceneViewportLayer::onShadowPass(IRenderer& renderer) {
-    if (not mRenderTarget) return;
-    renderer.beginOffscreenPass(*mRenderTarget);
+void SceneViewportLayer::registerSceneShadowReceivers() {
+    mRegistry.each<RenderableRef>([this](Entity, RenderableRef& ref) {
+        if (ref.pipeline && ref.pipeline->usesShadow2DMatrices()) registerShadowReceiver(ref.pipeline);
+        for (const std::shared_ptr<IPipeline>& submesh : ref.submeshPipelines) {
+            if (submesh && submesh->usesShadow2DMatrices()) registerShadowReceiver(submesh);
+        }
+    });
+}
+
+void SceneViewportLayer::onOffscreenPass(IRenderer& renderer) {
+    if (not mRenderTarget || not mHdrTarget) return;
+
+    renderer.beginOffscreenPass(*mHdrTarget);
     if (hasWorldOpen())
         renderEntities(mRegistry, renderer, [this](Entity entity) {
             return isEntityViewportVisible(entity);
         });
+    renderer.endOffscreenPass();
+
+    renderer.beginOffscreenPass(*mRenderTarget);
+    mViewportPost->tonemap(renderer, *mHdrTarget);
     if (showEditorAids()) {
         std::vector<Aello::LooseRenderable> aids;
         if (mGrid) aids.push_back({mGrid.get()});
@@ -240,6 +264,7 @@ void SceneViewportLayer::onUpdate(float deltaTime, IRenderer& renderer) {
         }
         updateLightsFromRegistry(mRegistry);
         ensureViewportLighting();
+        registerSceneShadowReceivers();
         updateEntities(mRegistry, deltaTime);
         if (showEditorAids()) {
             refreshLightGizmos(renderer);
@@ -558,7 +583,7 @@ void SceneViewportLayer::resetWorldToAuthored(IRenderer& renderer) {
     mLiveEntities.clear();
     clearSelection();
 
-    mLiveEntities = mWorldAsset->instantiate(mWorldData, mRegistry, renderer, mRenderTarget.get());
+    mLiveEntities = mWorldAsset->instantiate(mWorldData, mRegistry, renderer, mHdrTarget.get());
 
     mPlayState = PlayState::Stopped;
     markLightsDirty();
@@ -601,7 +626,7 @@ void SceneViewportLayer::applyOpenWorld(const std::filesystem::path& path, IRend
 
     mWorldAsset = mResourceManager.load<IWorldAsset>(path);
     mWorldData = *mWorldAsset->getData();
-    mLiveEntities = mWorldAsset->instantiate(mRegistry, renderer, mRenderTarget.get());
+    mLiveEntities = mWorldAsset->instantiate(mRegistry, renderer, mHdrTarget.get());
     mDirty = false;
     markLightsDirty();
 
@@ -867,7 +892,7 @@ void SceneViewportLayer::applyRenderableRebuild(Entity entity, IRenderer& render
 void SceneViewportLayer::applySpriteRebuild(Entity entity, IRenderer& renderer, SpriteComponent& sprite) {
     try {
         auto materialAsset = mResourceManager.load<IMaterialAsset>(AssetId::fromString(sprite.materialPath));
-        MaterialInstance material = materialAsset->instantiate(renderer, mRenderTarget.get());
+        MaterialInstance material = materialAsset->instantiate(renderer, mHdrTarget.get());
         std::shared_ptr<IPipeline> pipeline = material.pipeline; // copy out before moving material below
 
         Transform* transform = mRegistry.tryGet<Transform>(entity);
@@ -911,8 +936,7 @@ void SceneViewportLayer::applyMeshRebuild(Entity entity, IRenderer& renderer, Me
         std::shared_ptr<IPipeline> primaryPipeline;
         std::vector<std::shared_ptr<IPipeline>> submeshPipelines;
         if (multiSubmesh) {
-            renderable =
-                std::make_shared<RMesh>(meshAsset, mResourceManager, center, scale.x, 0.0f, mRenderTarget.get());
+            renderable = std::make_shared<RMesh>(meshAsset, mResourceManager, center, scale.x, 0.0f, mHdrTarget.get());
             renderable->setTransform(center, orientation, scale);
             renderable->onInit(renderer);
             submeshPipelines.reserve(renderable->getSubmeshCount());
@@ -922,7 +946,7 @@ void SceneViewportLayer::applyMeshRebuild(Entity entity, IRenderer& renderer, Me
             primaryPipeline = renderable->getMaterial(0).pipeline;
         } else {
             auto materialAsset = mResourceManager.load<IMaterialAsset>(AssetId::fromString(mesh.material));
-            renderable = std::make_shared<RMesh>(materialAsset, meshAsset, center, scale.x, 0.0f, mRenderTarget.get());
+            renderable = std::make_shared<RMesh>(materialAsset, meshAsset, center, scale.x, 0.0f, mHdrTarget.get());
             renderable->setTransform(center, orientation, scale); // full 3D rotation + per-axis scale
             renderable->onInit(renderer);
             primaryPipeline = renderable->getMaterial().pipeline;
@@ -1035,7 +1059,7 @@ Entity SceneViewportLayer::addMeshEntity(const std::string& meshRef, const std::
 
 Entity SceneViewportLayer::placePrefab(const std::string& prefabRef, IRenderer& renderer) {
     auto prefab = mResourceManager.load<IEntityAsset>(AssetId::fromString(prefabRef));
-    Entity entity = prefab->instantiate(mRegistry, renderer, mRenderTarget.get());
+    Entity entity = prefab->instantiate(mRegistry, renderer, mHdrTarget.get());
 
     WorldEntityPlacement placement;
     placement.id = generateId();
