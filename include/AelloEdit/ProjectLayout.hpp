@@ -30,7 +30,7 @@ struct AssetDir {
 };
 
 /// @brief Standard asset directories and their ID prefixes.
-inline constexpr std::array<AssetDir, 9> ceAssetDirs{{
+inline constexpr std::array<AssetDir, 10> ceAssetDirs{{
     {"materials", "material.", ".xml"},
     {"textures", "texture.", ".png .jpg .jpeg .ktx2"},
     {"atlases", "atlas.", ".xml"},
@@ -40,6 +40,7 @@ inline constexpr std::array<AssetDir, 9> ceAssetDirs{{
     {"audio", "sound.", ".wav .mp3 .ogg"},
     {"shaders", "shader.", ".hlsl .vert .frag .geom .comp .glsl"},
     {"scripts", "script.", ".csproj .cs"},
+    {"particle_emitters", "particles.", ".xml"},
 }};
 
 /// @brief Default asset paths created by Add Primitive.
@@ -47,9 +48,9 @@ inline constexpr std::array<std::string_view, 4> ceEditorDefaultAssetPaths{
     {"models/plane.obj", "models/cube.obj", "models/sphere.obj", "materials/primitive_lit.xml"}};
 
 /// @brief All subdirectories in a new project.
-inline constexpr std::array<std::string_view, 11> ceScaffoldDirs{{"materials", "textures", "atlases", "models",
+inline constexpr std::array<std::string_view, 12> ceScaffoldDirs{{"materials", "textures", "atlases", "models",
                                                                   "entities", "fonts", "audio", "worlds", "shaders",
-                                                                  "scripts", "out"}};
+                                                                  "scripts", "particle_emitters", "out"}};
 
 /// @brief Split a space-separated extension string.
 std::vector<std::string> splitExtensions(std::string_view spaceSeparated);
