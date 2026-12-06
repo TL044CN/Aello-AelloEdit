@@ -25,6 +25,7 @@
 #include <Aello/ECS/Transform.hpp>
 #include <Aello/Renderer/ILayer.hpp>
 #include <Aello/Renderer/Light.hpp>
+#include <Aello/Renderer/ParticleComponent.hpp>
 #include <Aello/Resource/Resource_fwd.hpp>
 #include <Aello/World/IWorldAsset.hpp>
 
@@ -199,12 +200,12 @@ private:
     ///        this layer's ShadowRenderer. Idempotent - safe to call every frame.
     void registerSceneShadowReceivers();
 
-    /// @brief The actual renderable-rebuild logic, run once it's safe to - see
-    ///        queueRenderableRebuild(). Dispatches to whichever of the two
-    ///        renderable components `entity` carries (SpriteComponent or
-    ///        MeshComponent) - a no-op for neither (e.g. a prefab-sourced
-    ///        entity, not supported yet).
+    /// @brief Rebuilds the renderable of `entity` from its SpriteComponent,
+    ///        MeshComponent, or ParticleComponent. Removes the renderable when the
+    ///        entity has none of them.
+    /// @note Call it only while the GPU is idle. See queueRenderableRebuild().
     void applyRenderableRebuild(Entity entity, IRenderer& renderer);
+    void applyParticleRebuild(Entity entity, IRenderer& renderer, ParticleComponent& particles);
     void applySpriteRebuild(Entity entity, IRenderer& renderer, SpriteComponent& sprite);
     void applyMeshRebuild(Entity entity, IRenderer& renderer, MeshComponent& mesh);
 

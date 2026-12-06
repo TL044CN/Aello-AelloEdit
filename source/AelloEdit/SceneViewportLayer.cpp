@@ -35,6 +35,7 @@
 #include <Aello/Renderer/Scene/DrawListBuilder.hpp>
 #include <Aello/Renderer/Scene/PostProcessing.hpp>
 #include <Aello/Renderer/Renderables/MeshRenderable.hpp>
+#include <Aello/Renderer/ParticleRuntime.hpp>
 #include <Aello/Renderer/Renderables/SpriteRenderable.hpp>
 #include <Aello/Renderer/SpriteComponent.hpp>
 #include <Aello/Resource/AssetId.hpp>
@@ -883,9 +884,33 @@ void SceneViewportLayer::applyRenderableRebuild(Entity entity, IRenderer& render
         return;
     }
 
+    if (ParticleComponent* particles = mRegistry.tryGet<ParticleComponent>(entity)) {
+        applyParticleRebuild(entity, renderer, *particles);
+        return;
+    }
+
     if (RenderableRef* stale = mRegistry.tryGet<RenderableRef>(entity)) {
         if (stale->renderable) stale->renderable->onDestroy(renderer);
         mRegistry.remove<RenderableRef>(entity);
+    }
+}
+
+void SceneViewportLayer::applyParticleRebuild(Entity entity, IRenderer& renderer, ParticleComponent& particles) {
+    if (particles.emitter.empty()) return;
+    try {
+        Transform* transform = mRegistry.tryGet<Transform>(entity);
+        glm::vec3 center = transform ? transform->position : glm::vec3(0.0f);
+        RenderableRef next = makeParticleRenderable(particles, center, mResourceManager, renderer, mHdrTarget.get());
+
+        if (RenderableRef* old = mRegistry.tryGet<RenderableRef>(entity)) {
+            if (old->renderable) old->renderable->onDestroy(renderer);
+        }
+        mRegistry.emplace<RenderableRef>(entity, std::move(next));
+    } catch (const std::exception& e) {
+        AELLO_LOG_WARNING("SceneViewportLayer",
+                          "Particle emitter '{}' could not be loaded, leaving the previous "
+                          "renderable in place: {}",
+                          particles.emitter, e.what());
     }
 }
 
