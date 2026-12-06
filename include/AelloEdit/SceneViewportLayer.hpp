@@ -466,6 +466,21 @@ public:
     /// @return The newly-created entity
     Entity addMeshEntity(const std::string& meshRef, const std::string& name);
 
+    /// @brief Creates an entity with a Transform at the origin and a particle emitter
+    /// @param emitterRef The emitter asset reference
+    /// @param name The name of the entity
+    /// @return The new entity
+    Entity addParticleEntity(const std::string& emitterRef, const std::string& name);
+
+    /// @brief Queues a rebuild of every emitter that uses one emitter file
+    /// @param path Path of the emitter file
+    void rebuildEmittersUsing(const std::filesystem::path& path);
+
+    /// @brief The resource manager of the editor
+    ResourceManager& getResourceManager() {
+        return mResourceManager;
+    }
+
     /// @brief Instantiate an existing .entity.xml prefab into the live scene
     ///        and add a matching prefab-referencing placement to mWorldData
     /// @details Not deferred like openWorld() - unlike opening a different

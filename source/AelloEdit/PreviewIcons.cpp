@@ -26,6 +26,15 @@ void drawGenericIcon(ImDrawList& drawList, const ImVec2& min, const ImVec2& max,
     float r = std::min(w, h) * 0.5f;
 
     switch (kind) {
+    case IconKind::Particle: {
+        drawList.AddCircleFilled(ImVec2(center.x, center.y + h * 0.18f), r * 0.32f, IM_COL32(255, 140, 40, 255));
+        drawList.AddCircleFilled(ImVec2(center.x - w * 0.2f, center.y - h * 0.08f), r * 0.2f,
+                                 IM_COL32(255, 190, 70, 230));
+        drawList.AddCircleFilled(ImVec2(center.x + w * 0.18f, center.y - h * 0.2f), r * 0.15f,
+                                 IM_COL32(255, 220, 120, 200));
+        drawList.AddCircleFilled(ImVec2(center.x, center.y - h * 0.36f), r * 0.09f, IM_COL32(255, 240, 180, 170));
+        break;
+    }
     case IconKind::Material: {
         drawList.AddCircleFilled(center, r * 0.85f, IM_COL32(200, 160, 90, 255));
         drawList.AddCircle(center, r * 0.85f, IM_COL32(255, 255, 255, 40), 0, 1.5f);

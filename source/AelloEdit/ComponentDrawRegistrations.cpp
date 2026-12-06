@@ -11,6 +11,7 @@
  */
 #include "AelloEdit/ComponentDrawRegistry.hpp"
 #include "AelloEdit/ComponentInspectorDraw.hpp"
+#include "AelloEdit/ParticleComponentDraw.hpp"
 #include "AelloEdit/Panels/AudioPickerModal.hpp"
 #include "AelloEdit/Panels/MaterialPickerModal.hpp"
 #include "AelloEdit/Panels/MeshPickerModal.hpp"
@@ -21,6 +22,7 @@
 #include <Aello/ECS/EntityIdComponent.hpp>
 #include <Aello/ECS/NameComponent.hpp>
 #include <Aello/Renderer/MeshComponent.hpp>
+#include <Aello/Renderer/ParticleComponent.hpp>
 #include <Aello/Renderer/SpriteComponent.hpp>
 #include <Aello/Resource/AssetId.hpp>
 
@@ -480,6 +482,8 @@ void registerComponentDraws() {
         std::type_index(typeid(SpriteComponent)), &drawSpriteComponent, &onRenderableChanged, &onRenderableRemoved});
     ComponentDrawRegistry::instance().add(ComponentDrawEntry{std::type_index(typeid(MeshComponent)), &drawMeshComponent,
                                                              &onRenderableChanged, &onRenderableRemoved});
+    ComponentDrawRegistry::instance().add(ComponentDrawEntry{
+        std::type_index(typeid(ParticleComponent)), &drawParticleComponent, &onParticleChanged, &onParticleRemoved});
     ComponentDrawRegistry::instance().add(
         ComponentDrawEntry{std::type_index(typeid(AudioComponent)), &drawAudioComponent, &onAudioChanged, nullptr});
     ComponentDrawRegistry::instance().add(ComponentDrawEntry{std::type_index(typeid(Physics::AABBCollider)),

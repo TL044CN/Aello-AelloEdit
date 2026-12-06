@@ -16,6 +16,7 @@
 #include "AelloEdit/Panels/AudioPickerModal.hpp"
 #include "AelloEdit/Panels/MaterialPickerModal.hpp"
 #include "AelloEdit/Panels/MeshPickerModal.hpp"
+#include "AelloEdit/Panels/ParticleEmitterPickerModal.hpp"
 #include "AelloEdit/Panels/ScriptPickerModal.hpp"
 #include "AelloEdit/Panels/ShaderPickerModal.hpp"
 #include "AelloEdit/Panels/TexturePickerModal.hpp"
@@ -237,6 +238,13 @@ ChromeLayer::ChromeLayer(ResourceManager& resourceManager, IRenderer& renderer, 
 #endif
     mResourceBrowser.setOnPlaceEntityRequested([this](std::filesystem::path path) {
         mPendingPrefabPlacement = std::move(path);
+    });
+
+    mResourceBrowser.setOnPlaceEmitterRequested([this](std::filesystem::path path) {
+        if (not mSceneViewport.hasWorldOpen()) return;
+        std::string ref = ProjectLayout::canonicalAssetRef(path, mResourceBrowser.getProjectDirectory());
+        mSceneViewport.select(mSceneViewport.addParticleEntity(ref, path.stem().string()));
+        mLeftPanelMode = LeftPanelMode::Entity;
     });
 
     mAtlasEditor.setup(resourceManager, renderer);
@@ -544,6 +552,7 @@ void ChromeLayer::onRender(IRenderer& renderer) {
     AudioPickerModal::draw();
     MaterialPickerModal::draw();
     MeshPickerModal::draw();
+    ParticleEmitterPickerModal::draw();
     ScriptPickerModal::draw();
     TexturePickerModal::draw();
     mAtlasEditor.draw();

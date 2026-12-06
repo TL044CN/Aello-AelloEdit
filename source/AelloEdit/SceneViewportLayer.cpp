@@ -40,6 +40,7 @@
 #include <Aello/Renderer/SpriteComponent.hpp>
 #include <Aello/Resource/AssetId.hpp>
 #include <Aello/Resource/IMaterialAsset.hpp>
+#include <Aello/Resource/IParticleEmitterAsset.hpp>
 #include <Aello/Resource/IMeshAsset.hpp>
 #include <Aello/Resource/ResourceManager.hpp>
 #include <Aello/Serialization/ComponentRegistry.hpp>
@@ -708,7 +709,34 @@ void SceneViewportLayer::syncTransformToRenderable(Entity entity) {
 }
 
 void SceneViewportLayer::queueRenderableRebuild(Entity entity) {
+    if (std::find(mPendingRebuilds.begin(), mPendingRebuilds.end(), entity) != mPendingRebuilds.end()) return;
     mPendingRebuilds.push_back(entity);
+}
+
+void SceneViewportLayer::rebuildEmittersUsing(const std::filesystem::path& path) {
+    for (Entity entity : mLiveEntities) {
+        const ParticleComponent* particles = mRegistry.tryGet<ParticleComponent>(entity);
+        if (not particles || particles->emitter.empty()) continue;
+        try {
+            auto asset = mResourceManager.load<IParticleEmitterAsset>(AssetId::fromString(particles->emitter));
+            if (asset->getPath() == path) queueRenderableRebuild(entity);
+        } catch (const std::exception&) {
+        }
+    }
+}
+
+Entity SceneViewportLayer::addParticleEntity(const std::string& emitterRef, const std::string& name) {
+    Entity entity = createEntity(name);
+    WorldEntityPlacement* placement = getPlacement(entity);
+
+    ParticleComponent particles;
+    particles.emitter = emitterRef;
+    mRegistry.emplace<ParticleComponent>(entity, particles);
+    if (placement) placement->inlineEntity.set<ParticleComponent>(std::move(particles));
+
+    queueRenderableRebuild(entity);
+    markSceneDirty();
+    return entity;
 }
 
 void SceneViewportLayer::applyTransformEdit(Entity entity) {
@@ -806,7 +834,8 @@ std::optional<SceneViewportLayer::PickHit> SceneViewportLayer::pickEntityAtNdc(f
         glm::vec3 center;
         float radius = ceMarkerRadius;
         if (const RenderableRef* ref = mRegistry.tryGet<RenderableRef>(entity);
-            ref && ref->renderable && ref->renderable->getBoundingSphere()) {
+            ref && ref->renderable && not mRegistry.tryGet<ParticleComponent>(entity) &&
+            ref->renderable->getBoundingSphere()) {
             BoundingSphere sphere = *ref->renderable->getBoundingSphere();
             center = sphere.center;
             radius = sphere.radius;
@@ -843,6 +872,8 @@ bool SceneViewportLayer::materialPathMatches(const std::string& candidate,
 }
 
 void SceneViewportLayer::notifyAssetChanged(const std::filesystem::path& path) {
+    rebuildEmittersUsing(path);
+
     for (std::size_t i = 0; i < mLiveEntities.size(); ++i) {
         const WorldEntityPlacement& placement = mWorldData.entities[i];
         if (placement.prefabPath) continue; // not matched yet - see this method's own doc comment
@@ -884,7 +915,8 @@ void SceneViewportLayer::applyRenderableRebuild(Entity entity, IRenderer& render
         return;
     }
 
-    if (ParticleComponent* particles = mRegistry.tryGet<ParticleComponent>(entity)) {
+    if (ParticleComponent* particles = mRegistry.tryGet<ParticleComponent>(entity);
+        particles && not particles->emitter.empty()) {
         applyParticleRebuild(entity, renderer, *particles);
         return;
     }
@@ -896,7 +928,6 @@ void SceneViewportLayer::applyRenderableRebuild(Entity entity, IRenderer& render
 }
 
 void SceneViewportLayer::applyParticleRebuild(Entity entity, IRenderer& renderer, ParticleComponent& particles) {
-    if (particles.emitter.empty()) return;
     try {
         Transform* transform = mRegistry.tryGet<Transform>(entity);
         glm::vec3 center = transform ? transform->position : glm::vec3(0.0f);

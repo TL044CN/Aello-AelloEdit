@@ -13,6 +13,7 @@
 
 #include "AelloEdit/FileDialog.hpp"
 #include "AelloEdit/MaterialScaffold.hpp"
+#include "AelloEdit/ParticleScaffold.hpp"
 #include "AelloEdit/ProjectLayout.hpp"
 #include "AelloEdit/Panels/ShaderPickerModal.hpp"
 #include "AelloEdit/ShaderCompiler.hpp"
@@ -27,6 +28,7 @@
 #include <Aello/Resource/IFontAsset.hpp>
 #include <Aello/Resource/IMaterialAsset.hpp>
 #include <Aello/Resource/IMeshAsset.hpp>
+#include <Aello/Resource/IParticleEmitterAsset.hpp>
 #include <Aello/Resource/ITextureAsset.hpp>
 #include <Aello/Resource/ITextureAtlasAsset.hpp>
 #include <Aello/Resource/ResourceManager.hpp>
@@ -174,6 +176,12 @@ void ResourceBrowserPanel::rebuildRows() {
     for (const auto& audio : mResourceManager.getLoaded<IAudioAsset>())
         soundRows.push_back(Row{captionFor(audio->getPath()), IconKind::Sound, true, false, {}, audio->getPath()});
 
+    std::vector<Row> particleRows;
+    for (const auto& emitter : mResourceManager.getLoaded<IParticleEmitterAsset>()) {
+        particleRows.push_back(
+            Row{captionFor(emitter->getPath()), IconKind::Particle, true, false, {}, emitter->getPath()});
+    }
+
     Aello::GUI::DebugPreviewAtlasHandle newHandle = debugAtlas.build(mRenderer);
 
     auto toRows = [&](std::vector<Pending> pending) {
@@ -193,6 +201,7 @@ void ResourceBrowserPanel::rebuildRows() {
     mMeshRows = std::move(meshRows);
     mEntityRows = std::move(entityRows);
     mSoundRows = std::move(soundRows);
+    mParticleRows = std::move(particleRows);
 
     if (mAtlasTextureId != VK_NULL_HANDLE) {
         ImGui_ImplVulkan_RemoveTexture(mAtlasTextureId);
@@ -282,9 +291,16 @@ void ResourceBrowserPanel::rebuildRows() {
                               }),
                    loadedFilenames(mResourceManager.getLoaded<IAudioAsset>()), IconKind::Sound);
 
+    appendUnloaded(mParticleRows,
+                   filesUnder(mProjectDir / "particle_emitters",
+                              [](const auto& p) {
+                                  return p.extension() == ".xml";
+                              }),
+                   loadedFilenames(mResourceManager.getLoaded<IParticleEmitterAsset>()), IconKind::Particle);
+
     if (not mShowDefaults) {
         for (std::vector<Row>* rows : {&mMaterialRows, &mTextureRows, &mAtlasRows, &mMeshRows, &mEntityRows, &mFontRows,
-                                       &mSoundRows, &mShaderRows, &mScriptRows}) {
+                                       &mSoundRows, &mShaderRows, &mScriptRows, &mParticleRows}) {
             std::erase_if(*rows, [this](const Row& row) {
                 return isEditorDefault(row.path);
             });
@@ -346,6 +362,61 @@ void ResourceBrowserPanel::drawNewMaterialModal() {
         if (ImGui::Button("Cancel")) ImGui::CloseCurrentPopup();
         ImGui::EndPopup();
     }
+}
+
+void ResourceBrowserPanel::drawNewEmitterModal() {
+    if (ImGui::SmallButton("+ New Emitter")) {
+        mNewEmitterNameInput = {};
+        mNewEmitterTexture.clear();
+        mNewEmitterModalRequested = true;
+    }
+
+    if (mNewEmitterModalRequested) {
+        ImGui::OpenPopup("New Emitter");
+        mNewEmitterModalRequested = false;
+    }
+
+    ImGui::SetNextWindowSize(ImVec2(360.0f, 0.0f), ImGuiCond_Appearing);
+    if (not ImGui::BeginPopupModal("New Emitter", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) return;
+
+    ImGui::TextUnformatted("Name:");
+    ImGui::SetNextItemWidth(-1.0f);
+    ImGui::InputText("##NewEmitterNameInput", mNewEmitterNameInput.data(), mNewEmitterNameInput.size());
+
+    std::vector<std::filesystem::path> textures = filesUnder(mProjectDir / "textures", [](const auto& p) {
+        std::string ext = lowerExtension(p);
+        return ext == ".png" || ext == ".jpg" || ext == ".jpeg" || ext == ".ktx2";
+    });
+    ImGui::TextUnformatted("Texture:");
+    ImGui::SetNextItemWidth(-1.0f);
+    std::string preview = mNewEmitterTexture.empty() ? "(pick a texture)" : mNewEmitterTexture.filename().string();
+    if (ImGui::BeginCombo("##NewEmitterTexture", preview.c_str())) {
+        for (const std::filesystem::path& texture : textures) {
+            if (ImGui::Selectable(texture.filename().string().c_str(), texture == mNewEmitterTexture))
+                mNewEmitterTexture = texture;
+        }
+        ImGui::EndCombo();
+    }
+    if (textures.empty()) ImGui::TextDisabled("Add a texture to textures/ first.");
+
+    std::string name = mNewEmitterNameInput.data();
+    if (name.ends_with(".xml")) name.resize(name.size() - 4);
+    ImGui::BeginDisabled(name.empty() || mNewEmitterTexture.empty());
+    if (ImGui::Button("Create")) {
+        try {
+            registerAssetIds();
+            createStarterParticleEmitter(
+                mProjectDir, name, ProjectLayout::canonicalAssetRef(mNewEmitterTexture, mProjectDir), mResourceManager);
+            refresh();
+            ImGui::CloseCurrentPopup();
+        } catch (const std::exception& e) {
+            AELLO_LOG_WARNING("ResourceBrowserPanel", "Failed to create emitter {}: {}", name, e.what());
+        }
+    }
+    ImGui::EndDisabled();
+    ImGui::SameLine();
+    if (ImGui::Button("Cancel")) ImGui::CloseCurrentPopup();
+    ImGui::EndPopup();
 }
 
 void ResourceBrowserPanel::drawImportMtlButton() {
@@ -561,6 +632,11 @@ bool ResourceBrowserPanel::drawRow(Row& row, int& column, int columns,
             ImGui::Separator();
         }
 
+        if (row.kind == IconKind::Particle && mOnPlaceEmitterRequested) {
+            if (ImGui::MenuItem("Add to Scene")) mOnPlaceEmitterRequested(row.path);
+            ImGui::Separator();
+        }
+
         bool canDuplicate = not row.path.empty();
         if (ImGui::MenuItem("Duplicate", nullptr, false, canDuplicate)) {
             std::filesystem::path duplicate = row.path;
@@ -750,6 +826,20 @@ void ResourceBrowserPanel::draw() {
                                  [this](const std::filesystem::path& p) {
                                      mResourceManager.load<IAudioAsset>(p);
                                  });
+            });
+        drawTab(
+            "Particles", mParticleRows,
+            [this](const std::filesystem::path& p) {
+                mResourceManager.load<IParticleEmitterAsset>(p);
+            },
+            [this]() {
+                drawNewEmitterModal();
+                ImGui::SameLine();
+                drawImportButton("+ Add Emitter", "Add Emitter", {"*.xml"}, "particle_emitters",
+                                 [this](const std::filesystem::path& p) {
+                                     mResourceManager.load<IParticleEmitterAsset>(p);
+                                 });
+                ImGui::TextDisabled("Right-click a loaded emitter to add it to the scene.");
             });
         drawTab(
             "Shaders", mShaderRows,

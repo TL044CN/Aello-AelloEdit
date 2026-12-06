@@ -26,7 +26,7 @@ struct FontAtlasData;
 namespace Aello::Edit {
 
 /// @brief Asset type icon kind.
-enum class IconKind { Material, Texture, Mesh, Entity, World, Font, Sound, Shader, Script };
+enum class IconKind { Material, Texture, Mesh, Entity, World, Font, Sound, Shader, Script, Particle };
 
 /// @brief Draw a type icon into the specified box.
 void drawGenericIcon(ImDrawList& drawList, const ImVec2& min, const ImVec2& max, IconKind kind);

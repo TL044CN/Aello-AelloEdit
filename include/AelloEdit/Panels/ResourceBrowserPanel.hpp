@@ -70,11 +70,19 @@ private:
     std::vector<Row> mSoundRows;
     std::vector<Row> mShaderRows;
     std::vector<Row> mScriptRows; ///< scripts/*.cs + *.csproj (skipping bin/ and obj/)
+    std::vector<Row> mParticleRows;
 
     bool mShowDefaults = false; ///< Include generated default assets.
 
     std::array<char, 256> mNewMaterialNameInput{};
     bool mNewMaterialModalRequested = false;
+
+    std::array<char, 256> mNewEmitterNameInput{};
+    std::filesystem::path mNewEmitterTexture;
+    bool mNewEmitterModalRequested = false;
+
+    /// Fired when an emitter is added to the scene.
+    std::function<void(std::filesystem::path)> mOnPlaceEmitterRequested;
 
     /// Fired when a Material row is clicked.
     std::function<void(std::shared_ptr<IMaterialAsset>)> mOnMaterialSelected;
@@ -105,6 +113,9 @@ private:
 
     /// @brief Draw the "New Material" button and name-entry modal.
     void drawNewMaterialModal();
+
+    /// @brief Draw the "+ New Emitter" button and its modal.
+    void drawNewEmitterModal();
 
     /// @brief Draw the "+ Import .mtl" button.
     void drawImportMtlButton();
@@ -207,6 +218,12 @@ public:
     /// @param callback Takes the clicked row's own .entity.xml path
     void setOnPlaceEntityRequested(std::function<void(std::filesystem::path)> callback) {
         mOnPlaceEntityRequested = std::move(callback);
+    }
+
+    /// @brief Set the callback fired when a loaded emitter row asks for a scene entity
+    /// @param callback Takes the path of the emitter .xml
+    void setOnPlaceEmitterRequested(std::function<void(std::filesystem::path)> callback) {
+        mOnPlaceEmitterRequested = std::move(callback);
     }
 
     /// @brief Set the callback fired when "+ New Atlas" or a Texture row's
